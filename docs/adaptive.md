@@ -19,3 +19,6 @@ cc -std=c11 -Wall -Wextra -Werror -Iwork/pipewire/spa/plugins/bluez5 tests/check
 /tmp/lhdc4linux-check-abr
 ```
 
+## Linux recovery refinement
+
+The first adaptive hardware test showed a second congestion burst before the queue returned to normal: 800 -> 700 at 6684 pending bytes, followed by 7074, 6310, 4153, 4207, 8603 and 12015 bytes. The original five-window grace expired and incorrectly treated the next burst as a separately established failure of 700. Require five consecutive low windows to finish a recovery episode. Any non-low window resets that countdown. Emergency congestion or five consecutive moderate-or-worse windows can still reduce one step without assigning a fresh retry penalty until recovery is complete. Preserve the original upward streak and independent retry timers. This Linux-specific change is provisional; the trace regression tests decisions on recorded bands, not counterfactual transport behavior.

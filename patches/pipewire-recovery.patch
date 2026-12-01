@@ -1,0 +1,50 @@
+diff --git a/spa/plugins/bluez5/lhdc4linux-abr.h b/spa/plugins/bluez5/lhdc4linux-abr.h
+--- a/spa/plugins/bluez5/lhdc4linux-abr.h
++++ b/spa/plugins/bluez5/lhdc4linux-abr.h
+@@ -13,6 +13,7 @@
+ 	uint8_t tier[10];
+ 	int8_t streak;
+ 	uint8_t grace;
++	uint8_t recovery_congested;
+ };
+ 
+ static inline unsigned int lhdc_abr_queue_band(size_t average, bool blocked)
+@@ -42,12 +43,28 @@
+ 		if (s->retry[i] != 0)
+ 			s->retry[i]--;
+ 
++	/* A recovery episode ends only after five consecutive healthy
++	 * windows, not five arbitrary windows. Continued congestion
++	 * can force another reduction without blaming the new rate.
++	 */
+ 	if (s->grace != 0) {
+-		s->grace--;
+ 		s->streak = 0;
+-		if (queue < 26 || current == 3)
++		if (queue <= 4) {
++			s->grace--;
++			s->recovery_congested = 0;
+ 			return current;
++		}
+ 		s->grace = 5;
++		if (queue >= 16) {
++			if (s->recovery_congested < 5)
++				s->recovery_congested++;
++		} else {
++			s->recovery_congested = 0;
++		}
++		if (current == 3 ||
++		    (queue < 26 && s->recovery_congested < 5))
++			return current;
++		s->recovery_congested = 0;
+ 		return current - 1;
+ 	}
+ 	if (queue <= 4) {
+@@ -78,6 +95,7 @@
+ 	if (s->tier[current] < 3)
+ 		s->tier[current]++;
+ 	steps = queue >= 24 ? 2 : 1;
++	s->recovery_congested = 0;
+ 	s->grace = 5;
+ 	return current - 3 < steps ? 3 : current - steps;
+ }

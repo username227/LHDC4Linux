@@ -48,6 +48,36 @@ int main(void)
 	assert(lhdc_abr_queue_band(10000, false) == 24);
 	assert(lhdc_abr_queue_band(11500, false) == 26);
 	assert(lhdc_abr_queue_band(0, true) == 26);
+	/* Dec 1 13:19:25 trace: recovery is interrupted by a second
+	 * congestion burst. No new penalty before the queue clears.
+	 */
+	s = (struct lhdc_abr_state){0};
+	q = 7;
+	assert(lhdc_abr_step(&s, q, 8, 16, &retry) == q);
+	q = lhdc_abr_step(&s, q, 8, 16, &retry);
+	assert(q == 6 && retry == 600);
+	const unsigned int bands[] = {16, 16, 5, 5, 20};
+	for (i = 0; i < sizeof(bands)/sizeof(bands[0]); i++) {
+		assert(lhdc_abr_step(&s, q, 8, bands[i], &retry) == q);
+		assert(retry == 0 && s.grace == 5);
+	}
+	q = lhdc_abr_step(&s, q, 8, 26, &retry);
+	assert(q == 5 && retry == 0 && s.retry[6] == 0);
+	for (i = 0; i < 4; i++)
+		assert(lhdc_abr_step(&s, q, 8, 0, &retry) == q);
+	assert(s.grace == 1);
+	assert(lhdc_abr_step(&s, q, 8, 5, &retry) == q && s.grace == 5);
+	for (i = 0; i < 5; i++)
+		assert(lhdc_abr_step(&s, q, 8, 0, &retry) == q);
+	assert(s.grace == 0);
+	/* After full recovery, a new failure can be independently penalized. */
+	q = lhdc_abr_step(&s, q, 8, 20, &retry);
+	assert(q == 4 && retry == 600 && s.retry[5] == 600);
+	/* Persistent non-emergency congestion must still trigger a reduction. */
+	for (i = 0; i < 4; i++)
+		assert(lhdc_abr_step(&s, q, 8, 16, &retry) == q);
+	q = lhdc_abr_step(&s, q, 8, 16, &retry);
+	assert(q == 3 && retry == 0 && s.retry[4] == 0);
 	puts("LHDC4Linux ABR state-machine tests passed");
 	return 0;
 }
