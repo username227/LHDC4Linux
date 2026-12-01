@@ -78,5 +78,12 @@ class TestController(unittest.TestCase):
     def test_ldac_indices(self):
         self.assertEqual(m.LDAC_RATES, {"adaptive":-1,"330":2,"660":1,"990":0})
 
+    def test_encoded_bitrate(self):
+        self.assertEqual(m.parse_encoded_bps('String "lhdc4linux.encoded-bps"\n Int 803200'), 803200)
+        self.assertEqual(m.parse_encoded_bps('String "lhdc4linux.encoded-bps"\n Int 0'), 0)
+        self.assertIsNone(m.parse_encoded_bps('String "unrelated"\n Int 800000'))
+        self.assertIsNone(m.parse_encoded_bps('String "lhdc4linux.encoded-bps"\n Int -1'))
+        self.assertEqual(m.bitrate_text(803200), "Encoded bitrate: 803.2 kbps")
+
 if __name__ == "__main__":
     unittest.main()

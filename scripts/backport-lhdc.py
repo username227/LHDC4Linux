@@ -3,6 +3,7 @@
 """Add LHDC to official PipeWire 1.6.12, preserving codec ABI 16."""
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -71,6 +72,7 @@ bluez_codec_lhdc = shared_library('spa-codec-bluez5-lhdc',
   install : true,
   install_dir : spa_plugindir / 'bluez5')
 """)
+    subprocess.run([sys.executable, str(Path(__file__).with_name("add-bitrate-telemetry.py")), str(stock)], check=True)
     print("Prepared LHDC backport; official ABI and native codec IDs preserved.")
 
 if __name__ == "__main__":

@@ -190,6 +190,33 @@ def quality(card):
     m = re.search(r"Prop:.*:quality\b[^\n]*\n\s*Int\s+(-?\d+)", output)
     return int(m.group(1)) if m else None
 
+def parse_encoded_bps(output):
+    m = re.search(r'String\s+"lhdc4linux\.encoded-bps"\s+Int\s+(-?\d+)', output)
+    if m:
+        value = int(m.group(1))
+        if 0 <= value <= 2_000_000:
+            return value
+    return None
+
+def encoded_bps(card):
+    if not card["nodes"] or "lhdc" not in codec(card).lower():
+        return None
+    n = node(card)
+    # Read the live value, not a remembered quality or a diagnostic log.
+    if n.get("info", {}).get("state") in ("suspended", "idle", "error"):
+        return 0
+    try:
+        return parse_encoded_bps(run("pw-cli", "enum-params", str(n["id"]), "Props"))
+    except ControlError:
+        return None
+
+def bitrate_text(bps):
+    if bps is None:
+        return "Encoded bitrate: unavailable"
+    if bps == 0:
+        return "Encoded bitrate: idle"
+    return f"Encoded bitrate: {bps / 1000:.1f} kbps"
+
 def apply_rate(name, kind, rate):
     card = choose(discover(), name)
     if rate_codec(card) != kind:
@@ -288,8 +315,10 @@ def status(card):
             if rate is not None:
                 lines.append("Saved quality: " +
                              CODEC_LABELS[kind][CODEC_RATES[kind][rate]])
-            if q == CODEC_RATES[kind]["adaptive"]:
-                lines.append("Instantaneous adaptive bitrate: not exposed")
+            if kind == "lhdc":
+                lines.append(bitrate_text(encoded_bps(card)))
+            elif q == CODEC_RATES[kind]["adaptive"]:
+                lines.append("Instantaneous LDAC bitrate: not exposed")
             if kind == "lhdc" and q == 9:
                 lines.append("1000 kbps requires 96 kHz; otherwise clamped")
     else:
@@ -371,7 +400,8 @@ def tray():
                            tuple((p, info.get("description", p))
                                  for p, info in profiles(card).items()),
                            active_profile(card), kind,
-                           quality(card) if kind else None))
+                           quality(card) if kind else None,
+                           encoded_bps(card) if kind == "lhdc" else None))
         restored.clear()
         restored.update(present)
         return result
@@ -396,7 +426,7 @@ def tray():
             item(menu, error)
         elif not state:
             item(menu, "No Bluetooth audio devices")
-        for name, label, default, current, available, active, kind, q in state:
+        for name, label, default, current, available, active, kind, q, bps in state:
             label += " (default)" if default else ""
             if len(state) == 1:
                 sub = menu
@@ -404,6 +434,8 @@ def tray():
             else:
                 _, sub = submenu(menu, label)
             item(sub, "Codec: " + current if current else "No active sink")
+            if kind == "lhdc":
+                item(sub, bitrate_text(bps))
             _, codecs = submenu(sub, "Codec")
             for profile, description in available:
                 item(codecs, ("✓ " if profile == active else "    ") +
