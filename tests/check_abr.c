@@ -78,6 +78,21 @@ int main(void)
 		assert(lhdc_abr_step(&s, q, 8, 16, &retry) == q);
 	q = lhdc_abr_step(&s, q, 8, 16, &retry);
 	assert(q == 3 && retry == 0 && s.retry[4] == 0);
+	/* Both observed 900 kbps ramps from adaptive2. */
+	assert(lhdc_abr_window_band(516, 1862, false, false) == 0);
+	assert(lhdc_abr_window_band(3468, 4046, false, false) == 20);
+	assert(lhdc_abr_window_band(1032, 1512, false, false) == 0);
+	assert(lhdc_abr_window_band(2890, 4729, false, false) == 20);
+	assert(lhdc_abr_window_band(2499, 4000, false, false) == 5);
+	assert(lhdc_abr_window_band(2500, 3999, false, false) == 5);
+	assert(lhdc_abr_window_band(2500, 4000, false, false) == 20);
+	assert(lhdc_abr_window_band(2500, 4000, false, true) == 5);
+	assert(lhdc_abr_window_band(3000, 10000, false, false) == 24);
+	assert(lhdc_abr_window_band(0, 0, true, false) == 26);
+	s = (struct lhdc_abr_state){0};
+	q = lhdc_abr_step(&s, 8, 8,
+			lhdc_abr_window_band(3468, 4046, false, false), &retry);
+	assert(q == 7 && retry == 600 && s.grace == 5);
 	puts("LHDC4Linux ABR state-machine tests passed");
 	return 0;
 }

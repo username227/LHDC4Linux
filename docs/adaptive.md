@@ -22,3 +22,7 @@ cc -std=c11 -Wall -Wextra -Werror -Iwork/pipewire/spa/plugins/bluez5 tests/check
 ## Linux recovery refinement
 
 The first adaptive hardware test showed a second congestion burst before the queue returned to normal: 800 -> 700 at 6684 pending bytes, followed by 7074, 6310, 4153, 4207, 8603 and 12015 bytes. The original five-window grace expired and incorrectly treated the next burst as a separately established failure of 700. Require five consecutive low windows to finish a recovery episode. Any non-low window resets that countdown. Emergency congestion or five consecutive moderate-or-worse windows can still reduce one step without assigning a fresh retry penalty until recovery is complete. Preserve the original upward streak and independent retry timers. This Linux-specific change is provisional; the trace regression tests decisions on recorded bands, not counterfactual transport behavior.
+
+## Early congestion detection
+
+The adaptive2 48 kHz trace showed two failed 900 kbps attempts, with sustained backlog at 215 and 220 ms after the increase: minimum/mean 3468/4046 and 2890/4729 bytes. The old decisions came 430 and 435 ms after the increase. Outside recovery, promote a window to high congestion if minimum >=2500 and mean >=4000 bytes, without overriding more severe bands. This preserves timing, recovery, retry tiers and fixed-rate behavior. These thresholds are experimental; replay identifies earlier decision points but cannot prove the counterfactual packet loss outcome. Hardware verification remains required.

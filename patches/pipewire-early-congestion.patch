@@ -1,0 +1,31 @@
+diff --git a/spa/plugins/bluez5/lhdc4linux-abr.h b/spa/plugins/bluez5/lhdc4linux-abr.h
+--- a/spa/plugins/bluez5/lhdc4linux-abr.h
++++ b/spa/plugins/bluez5/lhdc4linux-abr.h
+@@ -31,6 +31,16 @@
+ 	return 0;
+ }
+ 
++/* Sustained backlog is stronger evidence than a brief peak. */
++static inline unsigned int lhdc_abr_window_band(size_t minimum,
++		size_t average, bool blocked, bool recovering)
++{
++	unsigned int band = lhdc_abr_queue_band(average, blocked);
++	if (!recovering && band < 20 && minimum >= 2500 && average >= 4000)
++		return 20;
++	return band;
++}
++
+ static inline unsigned int lhdc_abr_step(struct lhdc_abr_state *s,
+ 		unsigned int current, unsigned int ceiling, unsigned int queue,
+ 		unsigned int *retry_ticks)
+diff --git a/spa/plugins/bluez5/a2dp-codec-lhdc.c b/spa/plugins/bluez5/a2dp-codec-lhdc.c
+--- a/spa/plugins/bluez5/a2dp-codec-lhdc.c
++++ b/spa/plugins/bluez5/a2dp-codec-lhdc.c
+@@ -799,5 +799,6 @@
+ 				average, this->probe_max, this->probe_count, this->probe_eagain);
+-	band = lhdc_abr_queue_band(average, this->probe_eagain != 0);
++	band = lhdc_abr_window_band(this->probe_min, average,
++			this->probe_eagain != 0, this->abr.grace != 0);
+ 	codec_reset_window(this);
+ 	if (!this->adaptive)
+ 		return 0;
