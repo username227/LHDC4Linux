@@ -2,6 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Unprivileged LHDC4Linux controller."""
 import argparse
+import fcntl
+import tempfile
+from pathlib import Path
 import json
 import os
 import re
@@ -14,8 +17,63 @@ RATES = {"adaptive": 13, **{str(r): i for i, r in enumerate(
 LABELS = {v: "Adaptive" if k == "adaptive" else k + " kbps"
           for k, v in RATES.items()}
 
+LDAC_RATES = {"adaptive": -1, "330": 2, "660": 1, "990": 0}
+LDAC_LABELS = {-1: "Adaptive", 2: "330 / 303 kbps",
+               1: "660 / 606 kbps", 0: "990 / 909 kbps"}
+CODEC_RATES = {"lhdc": RATES, "ldac": LDAC_RATES}
+CODEC_LABELS = {"lhdc": LABELS, "ldac": LDAC_LABELS}
+
 class ControlError(Exception):
     pass
+
+def state_path():
+    return Path(os.environ.get("XDG_STATE_HOME") or
+                Path.home() / ".local/state") / "lhdc4linux/bitrates.json"
+
+def load_rates():
+    try:
+        data = json.loads(state_path().read_text())
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as e:
+        raise ControlError(f"Cannot read saved bitrate settings: {e}") from e
+    if not isinstance(data, dict):
+        raise ControlError("Invalid saved bitrate settings")
+    return data
+
+def saved_rate(settings, name, kind):
+    entry = settings.get(name, {})
+    rate = entry.get(kind) if isinstance(entry, dict) else None
+    return rate if isinstance(rate, str) and rate in CODEC_RATES[kind] else None
+
+def remember_rate(name, kind, rate):
+    path = state_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.with_suffix(".lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            data = load_rates()
+            entry = data.get(name)
+            if not isinstance(entry, dict):
+                entry = data[name] = {}
+            if entry.get(kind) == rate:
+                return
+            entry[kind] = rate
+            temp = None
+            try:
+                with tempfile.NamedTemporaryFile(mode="w", dir=path.parent,
+                                                 delete=False) as out:
+                    temp = Path(out.name)
+                    json.dump(data, out, indent=2, sort_keys=True)
+                    out.write("\n")
+                    out.flush()
+                    os.fsync(out.fileno())
+                os.replace(temp, path)
+            finally:
+                if temp is not None:
+                    temp.unlink(missing_ok=True)
+    except OSError as e:
+        raise ControlError(f"Cannot save bitrate settings: {e}") from e
 
 def run(*args):
     try:
@@ -104,6 +162,25 @@ def supported(card):
         return True
     return "LHDC4Linux bitrate" in run("pw-cli", "enum-params", str(n["id"]), "PropInfo")
 
+def rate_codec(card):
+    if not card["nodes"]:
+        return None
+    current = codec(card).lower()
+    if "lhdc" in current:
+        return "lhdc" if supported(card) else None
+    if current == "ldac":
+        n = node(card)
+        info = n.get("info", {}).get("params", {}).get("PropInfo", [])
+        if any("LDAC quality" in str(p) for p in info):
+            return "ldac"
+        if "LDAC quality" in run("pw-cli", "enum-params", str(n["id"]), "PropInfo"):
+            return "ldac"
+    return None
+
+def sink_identity(card):
+    n = node(card)
+    return (n["id"], props(n).get("object.serial"), codec(card))
+
 def quality(card):
     n = node(card)
     for p in n.get("info", {}).get("params", {}).get("Props", []):
@@ -113,18 +190,51 @@ def quality(card):
     m = re.search(r"Prop:.*:quality\b[^\n]*\n\s*Int\s+(-?\d+)", output)
     return int(m.group(1)) if m else None
 
-def set_rate(name, rate):
+def apply_rate(name, kind, rate):
     card = choose(discover(), name)
-    if not supported(card):
-        raise ControlError("Select LHDC with the matching LHDC4Linux plugin first")
+    if rate_codec(card) != kind:
+        raise ControlError("Bluetooth codec changed or has no supported bitrate controls")
+    target = CODEC_RATES[kind][rate]
+    identity = sink_identity(card)
+    if quality(card) == target:
+        return
     run("pw-cli", "set-param", str(node(card)["id"]), "Props",
-        "{quality=" + str(RATES[rate]) + "}")
+        "{quality=" + str(target) + "}")
     for _ in range(8):
         time.sleep(0.15)
         card = choose(discover(), name)
-        if supported(card) and quality(card) == RATES[rate]:
+        if not card["nodes"] or sink_identity(card) != identity:
+            raise ControlError("Bluetooth sink changed while setting bitrate")
+        if rate_codec(card) == kind and quality(card) == target:
             return
     raise ControlError("Request sent, but selected quality could not be confirmed")
+
+def set_rate(name, rate, expected_codec=None):
+    card = choose(discover(), name)
+    kind = rate_codec(card)
+    if kind is None or (expected_codec is not None and kind != expected_codec):
+        raise ControlError("Select a codec with supported bitrate controls first")
+    if rate not in CODEC_RATES[kind]:
+        raise ControlError(f"Available {kind.upper()} rates: " +
+                           ", ".join(CODEC_RATES[kind]))
+    apply_rate(name, kind, rate)
+    remember_rate(name, kind, rate)
+
+def restore_rate(card, settings=None):
+    kind = rate_codec(card)
+    if kind is None:
+        return
+    name = card["name"]
+    rate = saved_rate(load_rates() if settings is None else settings, name, kind)
+    if rate is not None:
+        apply_rate(name, kind, rate)
+    else:
+        # Adopt the initial reported mode only if no preference exists.
+        q = quality(card)
+        for label, idx in CODEC_RATES[kind].items():
+            if q == idx:
+                remember_rate(name, kind, label)
+                break
 
 def set_codec(name, requested):
     card = choose(discover(), name)
@@ -140,12 +250,24 @@ def set_codec(name, requested):
             raise ControlError("Choose an available profile (see profiles)")
         requested = matches[0]
     if active_profile(card) == requested and card["nodes"]:
+        restore_rate(card)
         return
+    previous = sink_identity(card) if card["nodes"] else None
+    if card["nodes"]:
+        kind = rate_codec(card)
+        if kind is not None and saved_rate(load_rates(), name, kind) is None:
+            q = quality(card)
+            for label, idx in CODEC_RATES[kind].items():
+                if q == idx:
+                    remember_rate(name, kind, label)
+                    break
     run("pactl", "set-card-profile", name, requested)
     for _ in range(15):
         time.sleep(0.2)
         card = choose(discover(), name)
-        if active_profile(card) == requested and card["nodes"]:
+        if (active_profile(card) == requested and card["nodes"]
+                and sink_identity(card) != previous):
+            restore_rate(card)
             return
     raise ControlError("Profile requested, but Bluetooth sink is not ready")
 
@@ -158,12 +280,17 @@ def status(card):
              "Profile: " + str(active_profile(card))]
     if card["nodes"]:
         lines.append("Codec: " + codec(card))
-        if supported(card):
+        kind = rate_codec(card)
+        if kind:
             q = quality(card)
-            lines.append("Selected quality: " + LABELS.get(q, "Unknown"))
-            if q == 13:
+            lines.append("Selected quality: " + CODEC_LABELS[kind].get(q, "Unknown"))
+            rate = saved_rate(load_rates(), card["name"], kind)
+            if rate is not None:
+                lines.append("Saved quality: " +
+                             CODEC_LABELS[kind][CODEC_RATES[kind][rate]])
+            if q == CODEC_RATES[kind]["adaptive"]:
                 lines.append("Instantaneous adaptive bitrate: not exposed")
-            if q == 9:
+            if kind == "lhdc" and q == 9:
                 lines.append("1000 kbps requires 96 kHz; otherwise clamped")
     else:
         lines.append("No active Bluetooth audio sink")
@@ -184,6 +311,7 @@ def tray():
     indicator.set_title("LHDC4Linux")
     menu = Gtk.Menu()
     last = None
+    restored = {}
 
     def dialog(message, kind):
         d = Gtk.MessageDialog(message_type=kind, buttons=Gtk.ButtonsType.CLOSE,
@@ -220,14 +348,32 @@ def tray():
 
     def snapshot():
         result = []
-        for card in discover():
-            ready = supported(card)
-            result.append((card["name"], card["label"], card["default"],
+        cards = discover()
+        present = {}
+        for card in cards:
+            name = card["name"]
+            kind = rate_codec(card)
+            if kind:
+                identity = sink_identity(card)
+                if restored.get(name) != identity:
+                    try:
+                        restore_rate(card)
+                    except ControlError as e:
+                        print(f"lhdc4linux: restore {name}: {e}", file=sys.stderr)
+                    else:
+                        present[name] = identity
+                        card = choose(discover(), name)
+                        kind = rate_codec(card)
+                else:
+                    present[name] = identity
+            result.append((name, card["label"], card["default"],
                            codec(card) if card["nodes"] else None,
                            tuple((p, info.get("description", p))
                                  for p, info in profiles(card).items()),
-                           active_profile(card), ready,
-                           quality(card) if ready else None))
+                           active_profile(card), kind,
+                           quality(card) if kind else None))
+        restored.clear()
+        restored.update(present)
         return result
 
     def refresh():
@@ -250,7 +396,7 @@ def tray():
             item(menu, error)
         elif not state:
             item(menu, "No Bluetooth audio devices")
-        for name, label, default, current, available, active, ready, q in state:
+        for name, label, default, current, available, active, kind, q in state:
             label += " (default)" if default else ""
             if len(state) == 1:
                 sub = menu
@@ -262,13 +408,14 @@ def tray():
             for profile, description in available:
                 item(codecs, ("✓ " if profile == active else "    ") +
                      description, set_codec, name, profile)
-            rm, rates = submenu(sub, "LHDC bitrate")
-            rm.set_sensitive(ready)
-            if ready:
-                for rate, idx in RATES.items():
-                    text = LABELS[idx] + (" (96 kHz only)" if idx == 9 else "")
+            rm, rates = submenu(sub, (kind.upper() + " bitrate") if kind else "Bitrate")
+            rm.set_sensitive(kind is not None)
+            if kind:
+                for rate, idx in CODEC_RATES[kind].items():
+                    text = CODEC_LABELS[kind][idx] + (
+                        " (96 kHz only)" if kind == "lhdc" and idx == 9 else "")
                     item(rates, ("✓ " if idx == q else "    ") + text,
-                         set_rate, name, rate)
+                         set_rate, name, rate, kind)
             if current and not default:
                 item(sub, "Make default output", make_default, name)
             item(sub, "Status", show_status, name)
@@ -290,7 +437,7 @@ def main():
     sub = parser.add_subparsers(dest="command", required=True)
     for command in ("status", "profiles", "devices", "tray", "default"):
         sub.add_parser(command)
-    sub.add_parser("set").add_argument("rate", choices=RATES)
+    sub.add_parser("set").add_argument("rate", choices=list(dict.fromkeys([*RATES, *LDAC_RATES])))
     sub.add_parser("codec").add_argument("profile")
     args = parser.parse_args()
     try:
@@ -312,7 +459,7 @@ def main():
                       p.get("description", ""))
         elif args.command == "set":
             set_rate(name, args.rate)
-            print("Selected", LABELS[RATES[args.rate]])
+            print(status(choose(discover(), name)))
         elif args.command == "codec":
             set_codec(name, args.profile)
             print(status(choose(discover(), name)))

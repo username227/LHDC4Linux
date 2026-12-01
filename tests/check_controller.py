@@ -4,6 +4,7 @@ import importlib.machinery
 import importlib.util
 from pathlib import Path
 from unittest.mock import patch
+import tempfile
 import unittest
 
 path = Path(__file__).resolve().parents[1] / "scripts/lhdc4linux"
@@ -36,12 +37,46 @@ class TestController(unittest.TestCase):
         self.assertEqual(m.quality(card),13)
     def test_no_stock_write(self):
         card={"name":"test","label":"test","default":True,"nodes":[
-            {"id":42,"info":{"props":{"api.bluez5.codec":"ldac"}}}]}
+            {"id":42,"info":{"props":{"api.bluez5.codec":"lhdc"}}}]}
         with patch.object(m,"discover",return_value=[card]), \
+                patch.object(m,"supported",return_value=False), \
                 patch.object(m,"run") as run:
             with self.assertRaises(m.ControlError):
                 m.set_rate("test","800")
             run.assert_not_called()
+
+    def test_independent_saved_rates(self):
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(m, "state_path", return_value=Path(directory)/"rates.json"):
+            m.remember_rate("a", "lhdc", "adaptive")
+            m.remember_rate("a", "ldac", "660")
+            m.remember_rate("b", "lhdc", "800")
+            data = m.load_rates()
+            self.assertEqual(m.saved_rate(data, "a", "lhdc"), "adaptive")
+            self.assertEqual(m.saved_rate(data, "a", "ldac"), "660")
+            self.assertEqual(m.saved_rate(data, "b", "lhdc"), "800")
+            self.assertIsNone(m.saved_rate(data, "b", "ldac"))
+
+    def test_restore_saved_ldac(self):
+        card = {"name":"a"}
+        with patch.object(m, "rate_codec", return_value="ldac"), \
+                patch.object(m, "apply_rate") as apply, \
+                patch.object(m, "remember_rate") as remember:
+            m.restore_rate(card, {"a":{"ldac":"990","lhdc":"adaptive"}})
+            apply.assert_called_once_with("a","ldac","990")
+            remember.assert_not_called()
+
+    def test_save_only_after_confirmed_request(self):
+        with patch.object(m, "discover", return_value=[{"name":"a"}]), \
+                patch.object(m, "rate_codec", return_value="ldac"), \
+                patch.object(m, "apply_rate", side_effect=m.ControlError("failed")), \
+                patch.object(m, "remember_rate") as remember:
+            with self.assertRaises(m.ControlError):
+                m.set_rate("a","660")
+            remember.assert_not_called()
+
+    def test_ldac_indices(self):
+        self.assertEqual(m.LDAC_RATES, {"adaptive":-1,"330":2,"660":1,"990":0})
 
 if __name__ == "__main__":
     unittest.main()
