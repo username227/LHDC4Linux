@@ -18,4 +18,6 @@ prepare() {
 }
 prepare https://github.com/DBeidachazi/liblhdcv5.git 0df76b08196dc26e460404189279b17a7101af74 work/encoder patches/encoder-fixed-rates.patch
 prepare https://github.com/DBeidachazi/pipewire.git 7bd4a212127088e80570a125414e474fce58611d work/pipewire patches/pipewire-fixed-rates.patch
+git -C work/pipewire apply --check "$PWD/patches/pipewire-live-quality.patch"
+git -C work/pipewire apply "$PWD/patches/pipewire-live-quality.patch"
 printf 'Prepared pinned sources. Nothing installed.\n'

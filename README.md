@@ -3,8 +3,8 @@
 Enhanced LHDC V5 Bluetooth audio for PipeWire.
 
 **Development preview — not installable or released.** This branch begins the
-source-level port of the Moto G84 Android test5 implementation. No Bluetooth
-hardware testing of these Linux changes has been performed yet.
+source-level port of the Moto G84 Android test5 implementation. The fixed-rate encoder and plugin have compiled and played LHDC v5 audio on the
+initial Arch Linux test system. Runtime switching is experimental and untested.
 
 ## Fixed quality modes
 
@@ -26,8 +26,8 @@ by the experimental plugin; its upstream encoder table is unchanged.
 The private encoder and matching plugin must be used together. The upstream
 plugin's explicit fixed-quality override of the peer-advertised maximum is
 retained for initial testing; the negotiated minimum is respected. Adaptive
-mode currently starts at 400 kbps; congestion feedback and live switching
-are not implemented by this change.
+mode currently starts at 400 kbps; congestion feedback is not yet implemented. Fixed-rate live switching is
+available experimentally through SPA Props.
 
 ## First milestone: offline encoder test
 
@@ -45,10 +45,28 @@ existing work directories. The PipeWire patch is staged for later integration;
 do not install it before verifying the installed PipeWire/SPA ABI and the
 overlay layout.
 
+## Experimental live fixed-rate switching
+
+After building the matching plugin and loading it into the Bluetooth backend,
+find the active LHDC sink with `wpctl status`, then run (replace NODE_ID):
+
+```sh
+pw-cli enum-params NODE_ID PropInfo
+pw-cli set-param NODE_ID Props '{quality=6}' # 700k
+pw-cli set-param NODE_ID Props '{quality=7}' # 800k
+pw-cli enum-params NODE_ID Props
+```
+
+The property values are the encoder indices in the table, not kbps.
+The reported property is the requested quality; negotiated minimums and
+sample-rate ceilings can clamp the actual rate. Actual encoded output needs
+capture-based verification. Do not use quality 13 for live switching yet.
+Runtime quality changes are not persisted across node recreation.
+
 ## Scope
 
 - Fixed quality tables, sample-rate-dependent ceilings and matching index mapping.
-- Later: runtime PipeWire quality properties and live switching.
+- Experimental: runtime PipeWire quality properties and fixed-rate live switching.
 - Later: per-session adaptive bitrate management using real transport feedback.
 - Later: `lhdc4linux status`, `lhdc4linux set 800`, `lhdc4linux set adaptive`.
 - Later: optional StatusNotifierItem tray application.

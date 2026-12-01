@@ -1,0 +1,178 @@
+diff --git a/spa/plugins/bluez5/a2dp-codec-lhdc.c b/spa/plugins/bluez5/a2dp-codec-lhdc.c
+--- a/spa/plugins/bluez5/a2dp-codec-lhdc.c
++++ b/spa/plugins/bluez5/a2dp-codec-lhdc.c
+@@ -8,6 +8,8 @@
+ #include <string.h>
+ 
+ #include <spa/param/audio/format.h>
++#include <spa/param/props.h>
++#include <spa/pod/parser.h>
+ #include <spa/utils/dict.h>
+ #include <spa/utils/string.h>
+ 
+@@ -107,6 +109,10 @@
+ 	uint8_t media_seqnum;
+ 
+ 	uint32_t block_bytes;
++	uint32_t rate;
++	uint32_t min_bitrate_index;
++	uint32_t max_bitrate_index;
++	uint32_t active_quality;
+ };
+ 
+ static const struct lhdc_format_config *select_format_config(uint32_t config)
+@@ -440,6 +446,77 @@
+ 	free(props);
+ }
+ 
++/* SPA quality uses our private encoder indices, not LDAC's indices.
++ * For now runtime requests support only fixed rates; actual ABR is separate.
++ */
++static int codec_enum_props(void *props, const struct spa_dict *settings,
++		uint32_t id, uint32_t idx, struct spa_pod_builder *b,
++		struct spa_pod **param)
++{
++	struct props *p = props;
++	struct spa_pod_frame f[2];
++	size_t i;
++
++	if (idx != 0)
++		return 0;
++	switch (id) {
++	case SPA_PARAM_PropInfo:
++		spa_pod_builder_push_object(b, &f[0], SPA_TYPE_OBJECT_PropInfo, id);
++		spa_pod_builder_prop(b, SPA_PROP_INFO_id, 0);
++		spa_pod_builder_id(b, SPA_PROP_quality);
++		spa_pod_builder_prop(b, SPA_PROP_INFO_description, 0);
++		spa_pod_builder_string(b, "LHDC4Linux fixed bitrate");
++		spa_pod_builder_prop(b, SPA_PROP_INFO_type, 0);
++		spa_pod_builder_push_choice(b, &f[1], SPA_CHOICE_Enum, 0);
++		spa_pod_builder_int(b, p->quality);
++		for (i = 0; i < SPA_N_ELEMENTS(lhdc_quality_configs); i++)
++			spa_pod_builder_int(b, lhdc_quality_configs[i].quality);
++		spa_pod_builder_pop(b, &f[1]);
++		spa_pod_builder_prop(b, SPA_PROP_INFO_labels, 0);
++		spa_pod_builder_push_struct(b, &f[1]);
++		for (i = 0; i < SPA_N_ELEMENTS(lhdc_quality_configs); i++) {
++			spa_pod_builder_int(b, lhdc_quality_configs[i].quality);
++			spa_pod_builder_string(b, lhdc_quality_configs[i].label);
++		}
++		spa_pod_builder_pop(b, &f[1]);
++		*param = spa_pod_builder_pop(b, &f[0]);
++		break;
++	case SPA_PARAM_Props:
++		*param = spa_pod_builder_add_object(b, SPA_TYPE_OBJECT_Props, id,
++				SPA_PROP_quality, SPA_POD_Int(p->quality));
++		break;
++	default:
++		return -ENOENT;
++	}
++	return *param == NULL ? -EIO : 1;
++}
++
++static int codec_set_props(void *props, const struct spa_pod *param)
++{
++	struct props *p = props;
++	int32_t quality = p->quality;
++
++	if (param == NULL)
++		return 0;
++	if (spa_pod_parse_object(param, SPA_TYPE_OBJECT_Props, NULL,
++			SPA_PROP_quality, SPA_POD_OPT_Int(&quality)) < 0)
++		return -EINVAL;
++	if (quality == (int32_t)p->quality)
++		return 0;
++	if (quality < 0 || !is_fixed_quality((uint32_t)quality))
++		return -EINVAL;
++	p->quality = (uint32_t)quality;
++	return 1;
++}
++
++static uint32_t effective_quality(uint32_t quality, uint32_t rate,
++		uint32_t min_bitrate_index, uint32_t max_bitrate_index)
++{
++	if (rate != 96000 && quality == LHDC4LINUX_QUALITY_1000)
++		quality = LHDC4LINUX_QUALITY_900;
++	return clamp_quality(quality, min_bitrate_index, max_bitrate_index);
++}
++
+ static int init_lhdc_handle(HANDLE_LHDC_BT *handle, uint32_t rate,
+ 		uint32_t bits_per_sample, uint32_t quality, uint32_t mtu, uint32_t interval,
+ 		uint32_t min_bitrate_index, uint32_t max_bitrate_index,
+@@ -551,10 +628,7 @@
+ 		errno = EINVAL;
+ 		return NULL;
+ 	}
+-	/* Like the tested Android implementation, 1000k is 96 kHz only. */
+-	if (rate != 96000 && quality == LHDC4LINUX_QUALITY_1000)
+-		quality = LHDC4LINUX_QUALITY_900;
+-	quality = clamp_quality(quality, min_bitrate_index, max_bitrate_index);
++	quality = effective_quality(quality, rate, min_bitrate_index, max_bitrate_index);
+ 
+ 	this = calloc(1, sizeof(struct impl));
+ 	if (this == NULL)
+@@ -571,6 +645,10 @@
+ 		goto error;
+ 	}
+ 	this->block_bytes = block_samples * LHDCV5_CHANNELS * format->sample_size;
++	this->rate = rate;
++	this->min_bitrate_index = min_bitrate_index;
++	this->max_bitrate_index = max_bitrate_index;
++	this->active_quality = quality;
+ 	return this;
+ 
+ error:
+@@ -589,6 +667,40 @@
+ 	free(this);
+ }
+ 
++/* media-sink calls update_props at a packet boundary. The encoder defers
++ * changing its frame layout until its internal input buffer is empty.
++ */
++static int codec_update_props(void *data, void *props)
++{
++	struct impl *this = data;
++	const struct props *p = props;
++	uint32_t quality, max_index;
++	int32_t res;
++
++	if (p == NULL || !is_fixed_quality(p->quality))
++		return 0;
++
++	quality = effective_quality(p->quality, this->rate,
++			this->min_bitrate_index, this->max_bitrate_index);
++	if (quality == this->active_quality)
++		return 0;
++	max_index = get_effective_max_bitrate_index(this->max_bitrate_index, quality);
++	res = lhdcv5BT_set_max_bitrate(this->lhdc, max_index);
++	if (res != LHDC_FRET_SUCCESS) {
++		spa_log_error(log_, "LHDC4Linux live max bitrate failed: %d", res);
++		return -EIO;
++	}
++	res = lhdcv5BT_set_bitrate(this->lhdc, quality);
++	if (res != LHDC_FRET_SUCCESS) {
++		spa_log_error(log_, "LHDC4Linux live bitrate failed: %d", res);
++		return -EIO;
++	}
++	this->active_quality = quality;
++	spa_log_info(log_, "LHDC4Linux live quality request %u, effective index %u",
++			p->quality, quality);
++	return 0;
++}
++
+ static int codec_get_block_size(void *data)
+ {
+ 	struct impl *this = data;
+@@ -684,9 +796,12 @@
+ 	.enum_config = codec_enum_config,
+ 	.validate_config = codec_validate_config,
+ 	.init_props = codec_init_props,
++	.enum_props = codec_enum_props,
++	.set_props = codec_set_props,
+ 	.clear_props = codec_clear_props,
+ 	.init = codec_init,
+ 	.deinit = codec_deinit,
++	.update_props = codec_update_props,
+ 	.get_block_size = codec_get_block_size,
+ 	.start_encode = codec_start_encode,
+ 	.encode = codec_encode,
