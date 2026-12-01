@@ -88,3 +88,7 @@ their respective target source files.
 
 No Android binary, offsets, device-specific module or Java hook is needed
 for the Linux source port.
+
+## Cross-distribution testing
+
+See [distribution validation](docs/distribution-testing.md) for the hardware-independent binary integration gate and remaining release tests.
