@@ -173,109 +173,115 @@ def tray():
     try:
         import gi
         gi.require_version("Gtk", "3.0")
-        from gi.repository import Gtk, GLib, Gdk
+        gi.require_version("AyatanaAppIndicator3", "0.1")
+        from gi.repository import Gtk, GLib, AyatanaAppIndicator3 as AI
     except (ImportError, ValueError) as e:
-        raise ControlError("Tray requires GTK 3 and PyGObject") from e
+        raise ControlError("Tray requires GTK 3, PyGObject and libayatana-appindicator") from e
     if not Gtk.init_check()[0]:
         raise ControlError("Cannot open graphical display")
-    icon = Gtk.StatusIcon.new_from_icon_name("audio-headphones")
-    icon.set_title("LHDC4Linux")
-    icon.set_tooltip_text("LHDC4Linux — Bluetooth codec and bitrate")
-    icon.set_visible(True)
-    window = Gtk.Window(title="LHDC4Linux")
-    window.set_border_width(12)
-    window.set_default_size(300, 80)
-    button = Gtk.Button(label="Bluetooth codec and bitrate")
-    window.add(button)
+    indicator = AI.Indicator.new("lhdc4linux", "audio-headphones",
+                                 AI.IndicatorCategory.HARDWARE)
+    indicator.set_title("LHDC4Linux")
+    menu = Gtk.Menu()
+    last = None
+
     def dialog(message, kind):
-        d = Gtk.MessageDialog(transient_for=window if window.get_visible() else None,
-            flags=0, message_type=kind, buttons=Gtk.ButtonsType.CLOSE, text=str(message))
+        d = Gtk.MessageDialog(message_type=kind, buttons=Gtk.ButtonsType.CLOSE,
+                              text=str(message))
         d.run()
         d.destroy()
+
     def do(action, *args):
         try:
             action(*args)
         except ControlError as e:
             dialog(e, Gtk.MessageType.ERROR)
-    def item(menu, label, action=None, *args):
+        finally:
+            refresh()
+
+    def item(parent, label, action=None, *args):
         i = Gtk.MenuItem(label=label)
         if action:
             i.connect("activate", lambda *_: do(action, *args))
         else:
             i.set_sensitive(False)
-        menu.append(i)
+        parent.append(i)
         return i
-    def submenu(menu, label):
+
+    def submenu(parent, label):
         i = Gtk.MenuItem(label=label)
         sub = Gtk.Menu()
         i.set_submenu(sub)
-        menu.append(i)
+        parent.append(i)
         return i, sub
+
     def show_status(name):
         dialog(status(choose(discover(), name)), Gtk.MessageType.INFO)
-    def build():
-        menu = Gtk.Menu()
+
+    def snapshot():
+        result = []
+        for card in discover():
+            ready = supported(card)
+            result.append((card["name"], card["label"], card["default"],
+                           codec(card) if card["nodes"] else None,
+                           tuple((p, info.get("description", p))
+                                 for p, info in profiles(card).items()),
+                           active_profile(card), ready,
+                           quality(card) if ready else None))
+        return result
+
+    def refresh():
+        nonlocal last
         try:
-            cards = discover()
-            if not cards:
-                item(menu, "No Bluetooth audio devices")
-            for card in cards:
-                name = card["name"]
-                label = card["label"] + (" (default)" if card["default"] else "")
-                if len(cards) == 1:
-                    sub = menu
-                    item(sub, label)
-                else:
-                    _, sub = submenu(menu, label)
-                item(sub, "Codec: " + codec(card) if card["nodes"] else "No active sink")
-                _, codecs = submenu(sub, "Codec")
-                for p, info in profiles(card).items():
-                    item(codecs, ("✓ " if p == active_profile(card) else "    ") +
-                         info.get("description", p), set_codec, name, p)
-                rm, rates = submenu(sub, "LHDC bitrate")
-                ready = supported(card)
-                rm.set_sensitive(ready)
-                if ready:
-                    q = quality(card)
-                    for rate, idx in RATES.items():
-                        label = LABELS[idx] + (" (96 kHz only)" if idx == 9 else "")
-                        item(rates, ("✓ " if idx == q else "    ") + label,
-                             set_rate, name, rate)
-                if card["nodes"] and not card["default"]:
-                    item(sub, "Make default output", make_default, name)
-                item(sub, "Status", show_status, name)
+            state = snapshot()
+            error = None
         except ControlError as e:
-            item(menu, str(e))
+            state, error = [], str(e)
+        key = (state, error)
+        if key == last:
+            return True
+        last = key
+        # Keep the exported Gtk.Menu itself stable; replace children only
+        # when the visible device/profile/quality state changes.
+        for child in menu.get_children():
+            menu.remove(child)
+            child.destroy()
+        if error:
+            item(menu, error)
+        elif not state:
+            item(menu, "No Bluetooth audio devices")
+        for name, label, default, current, available, active, ready, q in state:
+            label += " (default)" if default else ""
+            if len(state) == 1:
+                sub = menu
+                item(sub, label)
+            else:
+                _, sub = submenu(menu, label)
+            item(sub, "Codec: " + current if current else "No active sink")
+            _, codecs = submenu(sub, "Codec")
+            for profile, description in available:
+                item(codecs, ("✓ " if profile == active else "    ") +
+                     description, set_codec, name, profile)
+            rm, rates = submenu(sub, "LHDC bitrate")
+            rm.set_sensitive(ready)
+            if ready:
+                for rate, idx in RATES.items():
+                    text = LABELS[idx] + (" (96 kHz only)" if idx == 9 else "")
+                    item(rates, ("✓ " if idx == q else "    ") + text,
+                         set_rate, name, rate)
+            if current and not default:
+                item(sub, "Make default output", make_default, name)
+            item(sub, "Status", show_status, name)
         menu.append(Gtk.SeparatorMenuItem())
-        item(menu, "Open controller", window.show_all)
+        item(menu, "Refresh", refresh)
         item(menu, "Quit", Gtk.main_quit)
         menu.show_all()
-        return menu
-    def popup(_icon, mouse_button=0, event_time=0):
-        menu = build()
-        icon.current_menu = menu
-        menu.popup(None, None, Gtk.StatusIcon.position_menu, icon,
-                   mouse_button, event_time or Gtk.get_current_event_time())
-    def window_popup(widget):
-        menu = build()
-        window.current_menu = menu
-        menu.popup_at_widget(widget, Gdk.Gravity.SOUTH_WEST,
-                             Gdk.Gravity.NORTH_WEST, None)
-    def close(*_):
-        if icon.is_embedded():
-            window.hide()
-            return True
-        Gtk.main_quit()
-        return False
-    icon.connect("activate", popup)
-    icon.connect("popup-menu", popup)
-    button.connect("clicked", window_popup)
-    window.connect("delete-event", close)
-    def fallback():
-        if not icon.is_embedded():
-            window.show_all()
-        return False
-    GLib.timeout_add(1500, fallback)
+        return True
+
+    refresh()
+    indicator.set_menu(menu)
+    indicator.set_status(AI.IndicatorStatus.ACTIVE)
+    GLib.timeout_add_seconds(3, refresh)
     Gtk.main()
 
 def main():
