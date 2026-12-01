@@ -71,8 +71,7 @@ The opt-in ABR probe measures congestion without changing fixed rates. Adaptive 
 - Fixed quality tables, sample-rate-dependent ceilings and matching index mapping.
 - Experimental: runtime PipeWire quality properties and fixed-rate live switching.
 - Experimental: per-session adaptive bitrate management using real transport feedback.
-- Later: `lhdc4linux status`, `lhdc4linux set 800`, `lhdc4linux set adaptive`.
-- Later: optional StatusNotifierItem tray application.
+- Experimental: CLI and GTK tray controller ([instructions](docs/controller.md)).
 - No custom audio server, PulseAudio/BlueALSA backend or mandatory daemon.
 
 ## Upstream sources

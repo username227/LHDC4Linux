@@ -1,0 +1,321 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Unprivileged LHDC4Linux controller."""
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+RATES = {"adaptive": 13, **{str(r): i for i, r in enumerate(
+    (256, 320, 400, 500, 600, 700, 800, 900, 1000), 1)}}
+LABELS = {v: "Adaptive" if k == "adaptive" else k + " kbps"
+          for k, v in RATES.items()}
+
+class ControlError(Exception):
+    pass
+
+def run(*args):
+    try:
+        p = subprocess.run(args, text=True, capture_output=True, timeout=5,
+                           env={**os.environ, "LC_ALL": "C"})
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise ControlError(str(e)) from e
+    if p.returncode or re.search(r"(?im)^\s*Error:", p.stdout + "\n" + p.stderr):
+        raise ControlError((p.stderr or p.stdout).strip() or
+                           f"{args[0]} failed ({p.returncode})")
+    return p.stdout
+
+def json_run(*args):
+    try:
+        return json.loads(run(*args))
+    except ValueError as e:
+        raise ControlError(f"Invalid JSON from {args[0]}") from e
+
+def props(obj):
+    return obj.get("info", {}).get("props", {})
+
+def discover():
+    cards = [c for c in json_run("pactl", "-f", "json", "list", "cards")
+             if c.get("name", "").startswith("bluez_card.")]
+    objects = json_run("pw-dump")
+    default = run("pactl", "get-default-sink").strip()
+    devices = {str(o["id"]): props(o).get("device.name") for o in objects
+               if o.get("type") == "PipeWire:Interface:Device"}
+    for card in cards:
+        card["label"] = (card.get("properties", {}).get("device.description")
+                         or card.get("properties", {}).get("device.alias")
+                         or card["name"])
+        prefix = "bluez_output." + card["name"].removeprefix("bluez_card.") + "."
+        card["nodes"] = []
+        for o in objects:
+            p = props(o)
+            name = p.get("node.name", "")
+            if (o.get("type") != "PipeWire:Interface:Node" or
+                    p.get("media.class") != "Audio/Sink" or
+                    not name.startswith("bluez_output.")):
+                continue
+            if (devices.get(str(p.get("device.id"))) == card["name"] or
+                    name.startswith(prefix)):
+                card["nodes"].append(o)
+        card["nodes"].sort(key=lambda o: props(o).get("node.name") != default)
+        card["default"] = any(props(o).get("node.name") == default
+                              for o in card["nodes"])
+    return sorted(cards, key=lambda c: not c["default"])
+
+def choose(cards, name=None):
+    if name:
+        matches = [c for c in cards if name in (c["name"], c["label"])]
+    else:
+        matches = [c for c in cards if c["default"]] or cards
+    if len(matches) != 1:
+        raise ControlError("No matching Bluetooth card" if not matches else
+                           "Multiple Bluetooth cards; specify --device CARD_NAME")
+    return matches[0]
+
+def profiles(card):
+    raw = card.get("profiles", {})
+    if isinstance(raw, list):
+        raw = {p["name"]: p for p in raw}
+    return {n: p for n, p in raw.items() if n.startswith("a2dp-sink")
+            and str(p.get("available", "unknown")).lower() != "no"}
+
+def active_profile(card):
+    p = card.get("active_profile")
+    return p.get("name") if isinstance(p, dict) else p
+
+def node(card):
+    if not card["nodes"]:
+        raise ControlError("No active Bluetooth sink; select an A2DP codec first")
+    return card["nodes"][0]
+
+def codec(card):
+    return str(props(node(card)).get("api.bluez5.codec", "unknown"))
+
+def supported(card):
+    if not card["nodes"] or "lhdc" not in codec(card).lower():
+        return False
+    n = node(card)
+    # Never use our private quality indices on the stock codec.
+    info = n.get("info", {}).get("params", {}).get("PropInfo", [])
+    if any("LHDC4Linux bitrate" in str(p) for p in info):
+        return True
+    return "LHDC4Linux bitrate" in run("pw-cli", "enum-params", str(n["id"]), "PropInfo")
+
+def quality(card):
+    n = node(card)
+    for p in n.get("info", {}).get("params", {}).get("Props", []):
+        if type(p.get("quality")) is int:
+            return p["quality"]
+    output = run("pw-cli", "enum-params", str(n["id"]), "Props")
+    m = re.search(r"Prop:.*:quality\b[^\n]*\n\s*Int\s+(-?\d+)", output)
+    return int(m.group(1)) if m else None
+
+def set_rate(name, rate):
+    card = choose(discover(), name)
+    if not supported(card):
+        raise ControlError("Select LHDC with the matching LHDC4Linux plugin first")
+    run("pw-cli", "set-param", str(node(card)["id"]), "Props",
+        "{quality=" + str(RATES[rate]) + "}")
+    for _ in range(8):
+        time.sleep(0.15)
+        card = choose(discover(), name)
+        if supported(card) and quality(card) == RATES[rate]:
+            return
+    raise ControlError("Request sent, but selected quality could not be confirmed")
+
+def set_codec(name, requested):
+    card = choose(discover(), name)
+    available = profiles(card)
+    if requested not in available:
+        q = requested.lower()
+        matches = [n for n, p in available.items()
+                   if q in (n.lower().removeprefix("a2dp-sink-"),
+                            str(p.get("description", "")).lower())
+                   or (q == "lhdc" and "lhdc" in
+                       (n + " " + str(p.get("description", ""))).lower())]
+        if len(matches) != 1:
+            raise ControlError("Choose an available profile (see profiles)")
+        requested = matches[0]
+    if active_profile(card) == requested and card["nodes"]:
+        return
+    run("pactl", "set-card-profile", name, requested)
+    for _ in range(15):
+        time.sleep(0.2)
+        card = choose(discover(), name)
+        if active_profile(card) == requested and card["nodes"]:
+            return
+    raise ControlError("Profile requested, but Bluetooth sink is not ready")
+
+def make_default(name):
+    card = choose(discover(), name)
+    run("pactl", "set-default-sink", props(node(card))["node.name"])
+
+def status(card):
+    lines = [card["label"], "Card: " + card["name"],
+             "Profile: " + str(active_profile(card))]
+    if card["nodes"]:
+        lines.append("Codec: " + codec(card))
+        if supported(card):
+            q = quality(card)
+            lines.append("Selected quality: " + LABELS.get(q, "Unknown"))
+            if q == 13:
+                lines.append("Instantaneous adaptive bitrate: not exposed")
+            if q == 9:
+                lines.append("1000 kbps requires 96 kHz; otherwise clamped")
+    else:
+        lines.append("No active Bluetooth audio sink")
+    return "\n".join(lines)
+
+def tray():
+    try:
+        import gi
+        gi.require_version("Gtk", "3.0")
+        from gi.repository import Gtk, GLib, Gdk
+    except (ImportError, ValueError) as e:
+        raise ControlError("Tray requires GTK 3 and PyGObject") from e
+    if not Gtk.init_check()[0]:
+        raise ControlError("Cannot open graphical display")
+    icon = Gtk.StatusIcon.new_from_icon_name("audio-headphones")
+    icon.set_title("LHDC4Linux")
+    icon.set_tooltip_text("LHDC4Linux — Bluetooth codec and bitrate")
+    icon.set_visible(True)
+    window = Gtk.Window(title="LHDC4Linux")
+    window.set_border_width(12)
+    window.set_default_size(300, 80)
+    button = Gtk.Button(label="Bluetooth codec and bitrate")
+    window.add(button)
+    def dialog(message, kind):
+        d = Gtk.MessageDialog(transient_for=window if window.get_visible() else None,
+            flags=0, message_type=kind, buttons=Gtk.ButtonsType.CLOSE, text=str(message))
+        d.run()
+        d.destroy()
+    def do(action, *args):
+        try:
+            action(*args)
+        except ControlError as e:
+            dialog(e, Gtk.MessageType.ERROR)
+    def item(menu, label, action=None, *args):
+        i = Gtk.MenuItem(label=label)
+        if action:
+            i.connect("activate", lambda *_: do(action, *args))
+        else:
+            i.set_sensitive(False)
+        menu.append(i)
+        return i
+    def submenu(menu, label):
+        i = Gtk.MenuItem(label=label)
+        sub = Gtk.Menu()
+        i.set_submenu(sub)
+        menu.append(i)
+        return i, sub
+    def show_status(name):
+        dialog(status(choose(discover(), name)), Gtk.MessageType.INFO)
+    def build():
+        menu = Gtk.Menu()
+        try:
+            cards = discover()
+            if not cards:
+                item(menu, "No Bluetooth audio devices")
+            for card in cards:
+                name = card["name"]
+                label = card["label"] + (" (default)" if card["default"] else "")
+                if len(cards) == 1:
+                    sub = menu
+                    item(sub, label)
+                else:
+                    _, sub = submenu(menu, label)
+                item(sub, "Codec: " + codec(card) if card["nodes"] else "No active sink")
+                _, codecs = submenu(sub, "Codec")
+                for p, info in profiles(card).items():
+                    item(codecs, ("✓ " if p == active_profile(card) else "    ") +
+                         info.get("description", p), set_codec, name, p)
+                rm, rates = submenu(sub, "LHDC bitrate")
+                ready = supported(card)
+                rm.set_sensitive(ready)
+                if ready:
+                    q = quality(card)
+                    for rate, idx in RATES.items():
+                        label = LABELS[idx] + (" (96 kHz only)" if idx == 9 else "")
+                        item(rates, ("✓ " if idx == q else "    ") + label,
+                             set_rate, name, rate)
+                if card["nodes"] and not card["default"]:
+                    item(sub, "Make default output", make_default, name)
+                item(sub, "Status", show_status, name)
+        except ControlError as e:
+            item(menu, str(e))
+        menu.append(Gtk.SeparatorMenuItem())
+        item(menu, "Open controller", window.show_all)
+        item(menu, "Quit", Gtk.main_quit)
+        menu.show_all()
+        return menu
+    def popup(_icon, mouse_button=0, event_time=0):
+        menu = build()
+        icon.current_menu = menu
+        menu.popup(None, None, Gtk.StatusIcon.position_menu, icon,
+                   mouse_button, event_time or Gtk.get_current_event_time())
+    def window_popup(widget):
+        menu = build()
+        window.current_menu = menu
+        menu.popup_at_widget(widget, Gdk.Gravity.SOUTH_WEST,
+                             Gdk.Gravity.NORTH_WEST, None)
+    def close(*_):
+        if icon.is_embedded():
+            window.hide()
+            return True
+        Gtk.main_quit()
+        return False
+    icon.connect("activate", popup)
+    icon.connect("popup-menu", popup)
+    button.connect("clicked", window_popup)
+    window.connect("delete-event", close)
+    def fallback():
+        if not icon.is_embedded():
+            window.show_all()
+        return False
+    GLib.timeout_add(1500, fallback)
+    Gtk.main()
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--device", help="Bluetooth card name or unique label")
+    sub = parser.add_subparsers(dest="command", required=True)
+    for command in ("status", "profiles", "devices", "tray", "default"):
+        sub.add_parser(command)
+    sub.add_parser("set").add_argument("rate", choices=RATES)
+    sub.add_parser("codec").add_argument("profile")
+    args = parser.parse_args()
+    try:
+        if args.command == "tray":
+            tray()
+            return 0
+        cards = discover()
+        if args.command == "devices":
+            for c in cards:
+                print(c["name"], c["label"], "(default)" if c["default"] else "")
+            return 0
+        card = choose(cards, args.device)
+        name = card["name"]
+        if args.command == "status":
+            print(status(card))
+        elif args.command == "profiles":
+            for n, p in profiles(card).items():
+                print("*" if n == active_profile(card) else " ", n,
+                      p.get("description", ""))
+        elif args.command == "set":
+            set_rate(name, args.rate)
+            print("Selected", LABELS[RATES[args.rate]])
+        elif args.command == "codec":
+            set_codec(name, args.profile)
+            print(status(choose(discover(), name)))
+        elif args.command == "default":
+            make_default(name)
+        return 0
+    except ControlError as e:
+        print(f"lhdc4linux: {e}", file=sys.stderr)
+        return 1
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=LHDC4Linux
+Comment=Bluetooth codec and LHDC bitrate controller
+Exec=lhdc4linux tray
+Icon=audio-headphones
+Terminal=false
+Categories=AudioVideo;Audio;Settings;
