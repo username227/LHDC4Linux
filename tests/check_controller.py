@@ -67,7 +67,7 @@ class TestController(unittest.TestCase):
             remember.assert_not_called()
 
     def test_save_only_after_confirmed_request(self):
-        with patch.object(m, "discover", return_value=[{"name":"a"}]), \
+        with patch.object(m, "discover", return_value=[{"name":"a","label":"Headphones"}]), \
                 patch.object(m, "rate_codec", return_value="ldac"), \
                 patch.object(m, "apply_rate", side_effect=m.ControlError("failed")), \
                 patch.object(m, "remember_rate") as remember:
