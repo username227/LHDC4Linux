@@ -1,2 +1,70 @@
 # LHDC4Linux
-Expanded LHDC implementation for Pipewire
+
+Enhanced LHDC V5 Bluetooth audio for PipeWire.
+
+**Development preview — not installable or released.** This branch begins the
+source-level port of the Moto G84 Android test5 implementation. No Bluetooth
+hardware testing of these Linux changes has been performed yet.
+
+## Fixed quality modes
+
+| Selection | 44.1 / 48 kHz | 96 kHz | Encoder index |
+|---|---:|---:|---:|
+| Adaptive (planned) | starts at 400 | starts at 400 | 13 |
+| 256k | 256 | 256 | 1 |
+| 320k | 320 | 320 | 2 |
+| 400k | 400 | 400 | 3 |
+| 500k | 500 | 500 | 4 |
+| 600k | 600 | 600 | 5 |
+| 700k | 700 | 700 | 6 |
+| 800k | 800 | 800 | 7 |
+| 900k | 900 | 900 | 8 |
+| 1000k | 900 | 1000 | 9 (8 at low rates in plugin) |
+
+All rates are nominal kbps. 16/24-bit PCM. 192 kHz is deliberately not exposed
+by the experimental plugin; its upstream encoder table is unchanged.
+The private encoder and matching plugin must be used together. The upstream
+plugin's explicit fixed-quality override of the peer-advertised maximum is
+retained for initial testing; the negotiated minimum is respected. Adaptive
+mode currently starts at 400 kbps; congestion feedback and live switching
+are not implemented by this change.
+
+## First milestone: offline encoder test
+
+```sh
+./scripts/prepare-sources.sh
+make -C work/encoder
+python3 tests/check_encoder.py work/encoder/build/liblhdc4linux-encoder.so
+```
+
+This builds locally and does **not** install anything, change WirePlumber or
+restart Bluetooth. Requires git, Python 3, make, a C compiler and Rust/Cargo.
+Cargo may need to download dependencies. The source preparation script pins
+both repositories and applies the matching patches. It refuses to overwrite
+existing work directories. The PipeWire patch is staged for later integration;
+do not install it before verifying the installed PipeWire/SPA ABI and the
+overlay layout.
+
+## Scope
+
+- Fixed quality tables, sample-rate-dependent ceilings and matching index mapping.
+- Later: runtime PipeWire quality properties and live switching.
+- Later: per-session adaptive bitrate management using real transport feedback.
+- Later: `lhdc4linux status`, `lhdc4linux set 800`, `lhdc4linux set adaptive`.
+- Later: optional StatusNotifierItem tray application.
+- No custom audio server, PulseAudio/BlueALSA backend or mandatory daemon.
+
+## Upstream sources
+
+The encoder patch targets [DBeidachazi/liblhdcv5](
+https://github.com/DBeidachazi/liblhdcv5/tree/0df76b08196dc26e460404189279b17a7101af74), an Apache-2.0
+Linux wrapper for the Android 17 AOSP LHDC V5 encoder.
+The codec patch targets [DBeidachazi/pipewire](
+https://github.com/DBeidachazi/pipewire/tree/7bd4a212127088e80570a125414e474fce58611d).
+The upstream encoder remains Apache-2.0 and the modified SPA codec remains MIT.
+Retain their copyright and license notices. Project-owned scripts/documentation
+are under the repository's GPL license. The patches retain the licenses of
+their respective target source files.
+
+No Android binary, offsets, device-specific module or Java hook is needed
+for the Linux source port.

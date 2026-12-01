@@ -1,0 +1,115 @@
+diff --git a/spa/plugins/bluez5/a2dp-codec-lhdc.c b/spa/plugins/bluez5/a2dp-codec-lhdc.c
+--- a/spa/plugins/bluez5/a2dp-codec-lhdc.c
++++ b/spa/plugins/bluez5/a2dp-codec-lhdc.c
+@@ -13,6 +13,10 @@
+ 
+ #include <lhdcv5BT.h>
+ 
++#if !defined(LHDC4LINUX_QUALITY_ABI) || LHDC4LINUX_QUALITY_ABI != 1
++#error "LHDC4Linux requires its matching encoder headers"
++#endif
++
+ #include "rtp.h"
+ #include "media-codecs.h"
+ 
+@@ -30,7 +34,6 @@
+ 	{ LHDC_V5_SAMPLING_FREQ_44100, 44100, 3 },
+ 	{ LHDC_V5_SAMPLING_FREQ_48000, 48000, 2 },
+ 	{ LHDC_V5_SAMPLING_FREQ_96000, 96000, 1 },
+-	{ LHDC_V5_SAMPLING_FREQ_192000, 192000, 0 },
+ };
+ 
+ struct lhdc_format_config {
+@@ -70,10 +73,15 @@
+ };
+ 
+ static const struct lhdc_quality_config lhdc_quality_configs[] = {
+-	{ LHDC_QUALITY_LOW, "400k" },
+-	{ LHDC_QUALITY_MID, "500k" },
+-	{ LHDC_QUALITY_HIGH, "900k" },
+-	{ LHDC_QUALITY_HIGH1, "1000k" },
++	{ LHDC4LINUX_QUALITY_256, "256k" },
++	{ LHDC4LINUX_QUALITY_320, "320k" },
++	{ LHDC4LINUX_QUALITY_400, "400k" },
++	{ LHDC4LINUX_QUALITY_500, "500k" },
++	{ LHDC4LINUX_QUALITY_600, "600k" },
++	{ LHDC4LINUX_QUALITY_700, "700k" },
++	{ LHDC4LINUX_QUALITY_800, "800k" },
++	{ LHDC4LINUX_QUALITY_900, "900k" },
++	{ LHDC4LINUX_QUALITY_1000, "1000k" },
+ };
+ 
+ struct props {
+@@ -201,16 +209,13 @@
+ 		*min_bitrate_index = LHDC_QUALITY_LOW0;
+ 		break;
+ 	case LHDC_V5_MIN_BITRATE_160K:
+-		*min_bitrate_index = LHDC_QUALITY_LOW1;
++		*min_bitrate_index = LHDC4LINUX_QUALITY_256;
+ 		break;
+ 	case LHDC_V5_MIN_BITRATE_256K:
+-		/* Pick the first liblhdcv5 bitrate table index >= 256k:
+-		 * 44.1 kHz maps LOW3 to 240k and LOW4 to 320k.
+-		 */
+-		*min_bitrate_index = rate == 44100 ? LHDC_QUALITY_LOW4 : LHDC_QUALITY_LOW3;
++		*min_bitrate_index = LHDC4LINUX_QUALITY_256;
+ 		break;
+ 	case LHDC_V5_MIN_BITRATE_400K:
+-		*min_bitrate_index = LHDC_QUALITY_LOW;
++		*min_bitrate_index = LHDC4LINUX_QUALITY_400;
+ 		break;
+ 	default:
+ 		return false;
+@@ -218,16 +223,16 @@
+ 
+ 	switch (config & LHDC_V5_MAX_BITRATE_MASK) {
+ 	case LHDC_V5_MAX_BITRATE_400K:
+-		*max_bitrate_index = LHDC_QUALITY_LOW;
++		*max_bitrate_index = LHDC4LINUX_QUALITY_400;
+ 		break;
+ 	case LHDC_V5_MAX_BITRATE_500K:
+-		*max_bitrate_index = LHDC_QUALITY_MID;
++		*max_bitrate_index = LHDC4LINUX_QUALITY_500;
+ 		break;
+ 	case LHDC_V5_MAX_BITRATE_900K:
+-		*max_bitrate_index = LHDC_QUALITY_HIGH;
++		*max_bitrate_index = LHDC4LINUX_QUALITY_900;
+ 		break;
+ 	case LHDC_V5_MAX_BITRATE_1000K:
+-		*max_bitrate_index = LHDC_QUALITY_HIGH1;
++		*max_bitrate_index = rate == 96000 ? LHDC4LINUX_QUALITY_1000 : LHDC4LINUX_QUALITY_900;
+ 		break;
+ 	default:
+ 		return false;
+@@ -278,8 +283,7 @@
+ 		.info = codec->vendor,
+ 		.sampling_freq = LHDC_V5_SAMPLING_FREQ_44100 |
+ 			LHDC_V5_SAMPLING_FREQ_48000 |
+-			LHDC_V5_SAMPLING_FREQ_96000 |
+-			LHDC_V5_SAMPLING_FREQ_192000,
++			LHDC_V5_SAMPLING_FREQ_96000,
+ 		.bitrate_and_depth = LHDCV5_BITRATE_CONFIG | LHDCV5_FORMAT_CONFIG,
+ 		.frame_len_and_version = LHDCV5_FRAME_CONFIG,
+ 		.features = LHDC_V5_FEATURE_LL,
+@@ -547,6 +551,9 @@
+ 		errno = EINVAL;
+ 		return NULL;
+ 	}
++	/* Like the tested Android implementation, 1000k is 96 kHz only. */
++	if (rate != 96000 && quality == LHDC4LINUX_QUALITY_1000)
++		quality = LHDC4LINUX_QUALITY_900;
+ 	quality = clamp_quality(quality, min_bitrate_index, max_bitrate_index);
+ 
+ 	this = calloc(1, sizeof(struct impl));
+diff --git a/spa/meson.build b/spa/meson.build
+--- a/spa/meson.build
++++ b/spa/meson.build
+@@ -94,7 +94,7 @@
+     endif
+     summary({'LDAC DEC': ldac_dec_dep.found()}, bool_yn: true, section: 'Bluetooth audio codecs')
+ 
+-    lhdc_dep = dependency('lhdcv5', required : get_option('bluez5-codec-lhdc'))
++    lhdc_dep = dependency('lhdc4linux-encoder', required : get_option('bluez5-codec-lhdc'))
+     summary({'LHDC v5': lhdc_dep.found()}, bool_yn: true, section: 'Bluetooth audio codecs')
+ 
+     aptx_dep = dependency('libfreeaptx', required : get_option('bluez5-codec-aptx'))
