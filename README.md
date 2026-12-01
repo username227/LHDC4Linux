@@ -10,7 +10,7 @@ initial Arch Linux test system. Fixed-rate runtime switching has been verified a
 
 | Selection | 44.1 / 48 kHz | 96 kHz | Encoder index |
 |---|---:|---:|---:|
-| Adaptive (planned) | starts at 400 | starts at 400 | 13 |
+| Adaptive | 400–900 | 400–1000 | 13 |
 | 256k | 256 | 256 | 1 |
 | 320k | 320 | 320 | 2 |
 | 400k | 400 | 400 | 3 |
@@ -25,9 +25,7 @@ All rates are nominal kbps. 16/24-bit PCM. 192 kHz is deliberately not exposed
 by the experimental plugin; its upstream encoder table is unchanged.
 The private encoder and matching plugin must be used together. The upstream
 plugin's explicit fixed-quality override of the peer-advertised maximum is
-retained for initial testing; the negotiated minimum is respected. Adaptive
-mode currently starts at 400 kbps; congestion feedback is not yet implemented. Fixed-rate live switching is
-available experimentally through SPA Props.
+retained for initial testing; the negotiated minimum is respected. Adaptive mode starts at 400 kbps and uses an experimental per-stream controller. Fixed-rate and adaptive switching are available through SPA Props.
 
 ## First milestone: offline encoder test
 
@@ -60,19 +58,19 @@ pw-cli enum-params NODE_ID Props
 The property values are the encoder indices in the table, not kbps.
 The reported property is the requested quality; negotiated minimums and
 sample-rate ceilings can clamp the actual rate. Actual encoded output needs
-capture-based verification. Do not use quality 13 for live switching yet.
+capture-based verification. Quality 13 selects adaptive mode.
 Runtime quality changes are not persisted across node recreation.
 
 ## Adaptive feedback calibration
 
 See [the Android test5 policy and Linux feedback plan](docs/adaptive.md).
-The opt-in ABR probe measures congestion without changing fixed rates.
+The opt-in ABR probe measures congestion without changing fixed rates. Adaptive mode uses the Android test5 state machine with provisional Linux thresholds.
 
 ## Scope
 
 - Fixed quality tables, sample-rate-dependent ceilings and matching index mapping.
 - Experimental: runtime PipeWire quality properties and fixed-rate live switching.
-- Later: per-session adaptive bitrate management using real transport feedback.
+- Experimental: per-session adaptive bitrate management using real transport feedback.
 - Later: `lhdc4linux status`, `lhdc4linux set 800`, `lhdc4linux set adaptive`.
 - Later: optional StatusNotifierItem tray application.
 - No custom audio server, PulseAudio/BlueALSA backend or mandatory daemon.

@@ -1,0 +1,372 @@
+diff --git a/spa/plugins/bluez5/a2dp-codec-lhdc.c b/spa/plugins/bluez5/a2dp-codec-lhdc.c
+--- a/spa/plugins/bluez5/a2dp-codec-lhdc.c
++++ b/spa/plugins/bluez5/a2dp-codec-lhdc.c
+@@ -22,6 +22,7 @@
+ 
+ #include "rtp.h"
+ #include "media-codecs.h"
++#include "lhdc4linux-abr.h"
+ 
+ #define LHDCV5_CHANNELS 2
+ #define LHDCV5_FRAME_CONFIG (LHDC_V5_FRAME_LEN_5MS | LHDC_V5_VERSION_1)
+@@ -114,6 +115,8 @@
+ 	uint32_t min_bitrate_index;
+ 	uint32_t max_bitrate_index;
+ 	uint32_t active_quality;
++	bool adaptive;
++	struct lhdc_abr_state abr;
+ 	bool abr_probe;
+ 	uint64_t probe_since;
+ 	uint64_t probe_sum;
+@@ -452,9 +455,7 @@
+ 	free(props);
+ }
+ 
+-/* SPA quality uses our private encoder indices, not LDAC's indices.
+- * For now runtime requests support only fixed rates; actual ABR is separate.
+- */
++/* SPA quality uses our private encoder indices, not LDAC's indices. */
+ static int codec_enum_props(void *props, const struct spa_dict *settings,
+ 		uint32_t id, uint32_t idx, struct spa_pod_builder *b,
+ 		struct spa_pod **param)
+@@ -471,15 +472,18 @@
+ 		spa_pod_builder_prop(b, SPA_PROP_INFO_id, 0);
+ 		spa_pod_builder_id(b, SPA_PROP_quality);
+ 		spa_pod_builder_prop(b, SPA_PROP_INFO_description, 0);
+-		spa_pod_builder_string(b, "LHDC4Linux fixed bitrate");
++		spa_pod_builder_string(b, "LHDC4Linux bitrate");
+ 		spa_pod_builder_prop(b, SPA_PROP_INFO_type, 0);
+ 		spa_pod_builder_push_choice(b, &f[1], SPA_CHOICE_Enum, 0);
+ 		spa_pod_builder_int(b, p->quality);
++		spa_pod_builder_int(b, LHDC_QUALITY_AUTO);
+ 		for (i = 0; i < SPA_N_ELEMENTS(lhdc_quality_configs); i++)
+ 			spa_pod_builder_int(b, lhdc_quality_configs[i].quality);
+ 		spa_pod_builder_pop(b, &f[1]);
+ 		spa_pod_builder_prop(b, SPA_PROP_INFO_labels, 0);
+ 		spa_pod_builder_push_struct(b, &f[1]);
++		spa_pod_builder_int(b, LHDC_QUALITY_AUTO);
++		spa_pod_builder_string(b, "adaptive");
+ 		for (i = 0; i < SPA_N_ELEMENTS(lhdc_quality_configs); i++) {
+ 			spa_pod_builder_int(b, lhdc_quality_configs[i].quality);
+ 			spa_pod_builder_string(b, lhdc_quality_configs[i].label);
+@@ -509,7 +513,7 @@
+ 		return -EINVAL;
+ 	if (quality == (int32_t)p->quality)
+ 		return 0;
+-	if (quality < 0 || !is_fixed_quality((uint32_t)quality))
++	if (quality < 0 || (quality != LHDC_QUALITY_AUTO && !is_fixed_quality((uint32_t)quality)))
+ 		return -EINVAL;
+ 	p->quality = (uint32_t)quality;
+ 	return 1;
+@@ -523,6 +527,11 @@
+ 	return clamp_quality(quality, min_bitrate_index, max_bitrate_index);
+ }
+ 
++static uint32_t adaptive_ceiling(uint32_t rate)
++{
++	return rate == 96000 ? LHDC4LINUX_QUALITY_1000 : LHDC4LINUX_QUALITY_900;
++}
++
+ static int init_lhdc_handle(HANDLE_LHDC_BT *handle, uint32_t rate,
+ 		uint32_t bits_per_sample, uint32_t quality, uint32_t mtu, uint32_t interval,
+ 		uint32_t min_bitrate_index, uint32_t max_bitrate_index,
+@@ -597,6 +606,7 @@
+ 	uint32_t interval;
+ 	uint32_t min_bitrate_index, max_bitrate_index;
+ 	uint32_t quality = p != NULL ? p->quality : LHDC_QUALITY_AUTO;
++	bool adaptive = quality == LHDC_QUALITY_AUTO;
+ 	int res;
+ 
+ 	if (codec_validate_config(codec, flags, config, config_len, &config_info) < 0) {
+@@ -634,6 +644,9 @@
+ 		errno = EINVAL;
+ 		return NULL;
+ 	}
++	/* Own ABR in the plugin, using the verified fixed-rate encoder API. */
++	if (adaptive)
++		quality = LHDC4LINUX_QUALITY_400;
+ 	quality = effective_quality(quality, rate, min_bitrate_index, max_bitrate_index);
+ 
+ 	this = calloc(1, sizeof(struct impl));
+@@ -642,7 +655,7 @@
+ 
+ 	res = init_lhdc_handle(&this->lhdc, rate, format->bits_per_sample,
+ 			quality, encoder_mtu, interval, min_bitrate_index,
+-			max_bitrate_index, &block_samples);
++			adaptive ? adaptive_ceiling(rate) : max_bitrate_index, &block_samples);
+ 	if (res < 0)
+ 		goto error;
+ 
+@@ -655,6 +668,7 @@
+ 	this->min_bitrate_index = min_bitrate_index;
+ 	this->max_bitrate_index = max_bitrate_index;
+ 	this->active_quality = quality;
++	this->adaptive = adaptive;
+ 	this->abr_probe = getenv("LHDC4LINUX_ABR_PROBE") != NULL &&
+ 		spa_streq(getenv("LHDC4LINUX_ABR_PROBE"), "1");
+ 	return this;
+@@ -675,24 +689,15 @@
+ 	free(this);
+ }
+ 
+-/* media-sink calls update_props at a packet boundary. The encoder defers
+- * changing its frame layout until its internal input buffer is empty.
++/* All bitrate changes run on the media data thread. The encoder updates
++ * its frame layout only when its internal input buffer is empty.
+  */
+-static int codec_update_props(void *data, void *props)
++static int codec_apply_quality(struct impl *this, uint32_t quality, bool adaptive)
+ {
+-	struct impl *this = data;
+-	const struct props *p = props;
+-	uint32_t quality, max_index;
++	uint32_t max_index = adaptive ? adaptive_ceiling(this->rate) :
++		get_effective_max_bitrate_index(this->max_bitrate_index, quality);
+ 	int32_t res;
+ 
+-	if (p == NULL || !is_fixed_quality(p->quality))
+-		return 0;
+-
+-	quality = effective_quality(p->quality, this->rate,
+-			this->min_bitrate_index, this->max_bitrate_index);
+-	if (quality == this->active_quality)
+-		return 0;
+-	max_index = get_effective_max_bitrate_index(this->max_bitrate_index, quality);
+ 	res = lhdcv5BT_set_max_bitrate(this->lhdc, max_index);
+ 	if (res != LHDC_FRET_SUCCESS) {
+ 		spa_log_error(log_, "LHDC4Linux live max bitrate failed: %d", res);
+@@ -704,30 +709,74 @@
+ 		return -EIO;
+ 	}
+ 	this->active_quality = quality;
++	return 0;
++}
++
++static void codec_reset_window(struct impl *this)
++{
+ 	this->probe_since = 0;
+ 	this->probe_count = 0;
+ 	this->probe_eagain = 0;
+ 	this->probe_sum = 0;
+-	spa_log_info(log_, "LHDC4Linux live quality request %u, effective index %u",
+-			p->quality, quality);
++}
++
++/* media-sink calls update_props at a packet boundary. */
++static int codec_update_props(void *data, void *props)
++{
++	struct impl *this = data;
++	const struct props *p = props;
++	uint32_t quality;
++	bool adaptive;
++
++	if (p == NULL)
++		return 0;
++	adaptive = p->quality == LHDC_QUALITY_AUTO;
++	if (!adaptive && !is_fixed_quality(p->quality))
++		return -EINVAL;
++	if (adaptive && this->adaptive)
++		return 0;
++	quality = effective_quality(adaptive ? LHDC4LINUX_QUALITY_400 : p->quality,
++			this->rate, this->min_bitrate_index, this->max_bitrate_index);
++	if (quality == this->active_quality && adaptive == this->adaptive)
++		return 0;
++	if (codec_apply_quality(this, quality, adaptive) < 0)
++		return -EIO;
++	this->adaptive = adaptive;
++	spa_zero(this->abr);
++	codec_reset_window(this);
++	if (this->abr_probe)
++		spa_log_warn(log_, "LHDC4Linux mode=%s index=%u",
++				adaptive ? "adaptive" : "fixed", quality);
++	else
++		spa_log_info(log_, "LHDC4Linux mode=%s index=%u",
++				adaptive ? "adaptive" : "fixed", quality);
+ 	return 0;
+ }
+ 
+-/* Measurement only. The backend passes pending payload bytes with TX
+- * completion feedback, or socket buffer occupancy as a fallback.
+- * Never assume these are Android's queue depth in packets.
++/* Pending payload bytes from TX completion feedback, or socket memory
++ * occupancy on the fallback path. Thresholds are experimental on Linux.
+  */
+-static int codec_abr_probe(void *data, size_t unsent)
++static int codec_abr_process(void *data, size_t unsent)
+ {
+ 	struct impl *this = data;
+ 	struct timespec ts;
+ 	uint64_t now;
++	size_t average;
++	unsigned int old, next, band, retry, grace;
++	struct lhdc_abr_state state;
+ 
+-	if (!this->abr_probe)
++	if (!this->adaptive && !this->abr_probe)
+ 		return 0;
+ 	if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
+ 		return 0;
+ 	now = (uint64_t)ts.tv_sec * 1000000000ULL + ts.tv_nsec;
++	/* Pauses must not count as consecutive healthy windows or advance
++	 * retry timers. Retain backoff history for the existing session.
++	 */
++	if (this->probe_count != 0 && now - this->probe_since > 250000000ULL) {
++		codec_reset_window(this);
++		this->abr.streak = 0;
++	}
+ 	if (this->probe_count == 0) {
+ 		this->probe_since = now;
+ 		this->probe_min = this->probe_max = unsent;
+@@ -738,26 +787,46 @@
+ 		this->probe_max = unsent;
+ 	this->probe_sum += unsent;
+ 	this->probe_count++;
+-	if (now - this->probe_since >= 100000000ULL) {
++	if (now - this->probe_since < 100000000ULL)
++		return 0;
++
++	average = this->probe_sum / this->probe_count;
++	if (this->abr_probe)
+ 		spa_log_warn(log_, "LHDC4Linux ABR probe index=%u rate=%u "
+ 				"unsent_min=%zu unsent_avg=%zu unsent_max=%zu "
+ 				"samples=%u blocked_callbacks=%u",
+ 				this->active_quality, this->rate, this->probe_min,
+-				(size_t)(this->probe_sum / this->probe_count),
+-				this->probe_max, this->probe_count, this->probe_eagain);
+-		this->probe_count = this->probe_eagain = 0;
+-		this->probe_sum = 0;
++				average, this->probe_max, this->probe_count, this->probe_eagain);
++	band = lhdc_abr_queue_band(average, this->probe_eagain != 0);
++	codec_reset_window(this);
++	if (!this->adaptive)
++		return 0;
++
++	old = this->active_quality;
++	state = this->abr;
++	grace = state.grace;
++	next = lhdc_abr_step(&state, old, adaptive_ceiling(this->rate), band, &retry);
++	if (next != old) {
++		if (codec_apply_quality(this, next, true) < 0)
++			return -EIO;
++		if (this->abr_probe)
++			spa_log_warn(log_, "LHDC4Linux ABR index %u -> %u unsent_avg=%zu band=%u grace=%u retry_ticks=%u",
++					old, next, average, band, grace, retry);
++		else
++			spa_log_info(log_, "LHDC4Linux ABR index %u -> %u unsent_avg=%zu band=%u grace=%u retry_ticks=%u",
++					old, next, average, band, grace, retry);
+ 	}
++	this->abr = state;
+ 	return 0;
+ }
+ 
+-/* media-sink invokes reduce_bitpool on EAGAIN, rate limited to 500 ms.
+- * Count notifications only; fixed modes must never change quality here.
++/* EAGAIN notifications are limited to one every 500 ms by media-sink.
++ * No encoder change occurs in the fixed-rate path.
+  */
+ static int codec_probe_blocked(void *data)
+ {
+ 	struct impl *this = data;
+-	if (this->abr_probe)
++	if (this->adaptive || this->abr_probe)
+ 		this->probe_eagain++;
+ 	return 0;
+ }
+@@ -863,7 +932,7 @@
+ 	.init = codec_init,
+ 	.deinit = codec_deinit,
+ 	.update_props = codec_update_props,
+-	.abr_process = codec_abr_probe,
++	.abr_process = codec_abr_process,
+ 	.reduce_bitpool = codec_probe_blocked,
+ 	.get_block_size = codec_get_block_size,
+ 	.start_encode = codec_start_encode,
+diff --git a/spa/plugins/bluez5/lhdc4linux-abr.h b/spa/plugins/bluez5/lhdc4linux-abr.h
+new file mode 100644
+--- /dev/null
++++ b/spa/plugins/bluez5/lhdc4linux-abr.h
+@@ -0,0 +1,84 @@
++/* SPDX-License-Identifier: MIT */
++#ifndef LHDC4LINUX_ABR_H
++#define LHDC4LINUX_ABR_H
++#include <stdbool.h>
++#include <stdint.h>
++#include <stddef.h>
++
++/* Android test5 policy, with Linux-calibrated queue bands.
++ * Indices 3..9 are 400..1000 kbps. Timers count active 100 ms windows.
++ */
++struct lhdc_abr_state {
++	uint16_t retry[10];
++	uint8_t tier[10];
++	int8_t streak;
++	uint8_t grace;
++};
++
++static inline unsigned int lhdc_abr_queue_band(size_t average, bool blocked)
++{
++	if (blocked || average >= 11500)
++		return 26;
++	if (average >= 10000)
++		return 24;
++	if (average >= 7500)
++		return 20;
++	if (average >= 5000)
++		return 16;
++	if (average > 2000)
++		return 5;
++	return 0;
++}
++
++static inline unsigned int lhdc_abr_step(struct lhdc_abr_state *s,
++		unsigned int current, unsigned int ceiling, unsigned int queue,
++		unsigned int *retry_ticks)
++{
++	unsigned int i, steps;
++	*retry_ticks = 0;
++	if (current < 3 || current > ceiling || ceiling > 9)
++		return current;
++	for (i = 4; i <= 9; i++)
++		if (s->retry[i] != 0)
++			s->retry[i]--;
++
++	if (s->grace != 0) {
++		s->grace--;
++		s->streak = 0;
++		if (queue < 26 || current == 3)
++			return current;
++		s->grace = 5;
++		return current - 1;
++	}
++	if (queue <= 4) {
++		if (s->streak < 0)
++			s->streak = 0;
++		if (s->streak < 50)
++			s->streak++;
++		if (s->streak == 50 && current < ceiling && s->retry[current + 1] == 0) {
++			s->streak = 0;
++			return current + 1;
++		}
++		return current;
++	}
++	if (queue < 16) {
++		s->streak = 0;
++		return current;
++	}
++	if (queue < 20 && s->streak >= 0) {
++		s->streak = -1;
++		return current;
++	}
++	s->streak = 0;
++	if (current == 3)
++		return current;
++	*retry_ticks = s->tier[current] == 0 ? 600 :
++		s->tier[current] == 1 ? 1200 : 3000;
++	s->retry[current] = *retry_ticks;
++	if (s->tier[current] < 3)
++		s->tier[current]++;
++	steps = queue >= 24 ? 2 : 1;
++	s->grace = 5;
++	return current - 3 < steps ? 3 : current - steps;
++}
++#endif

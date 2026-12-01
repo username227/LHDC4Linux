@@ -22,4 +22,6 @@ git -C work/pipewire apply --check "$PWD/patches/pipewire-live-quality.patch"
 git -C work/pipewire apply "$PWD/patches/pipewire-live-quality.patch"
 git -C work/pipewire apply --check "$PWD/patches/pipewire-abr-probe.patch"
 git -C work/pipewire apply "$PWD/patches/pipewire-abr-probe.patch"
+git -C work/pipewire apply --check "$PWD/patches/pipewire-adaptive.patch"
+git -C work/pipewire apply "$PWD/patches/pipewire-adaptive.patch"
 printf 'Prepared pinned sources. Nothing installed.\n'

@@ -6,6 +6,16 @@ The Android test5 source archive's source/adaptive/test5.S and IMPLEMENTATION.md
 
 PipeWire media-sink calls abr_process before sending a packet with unsent bytes. When TX completion timestamping is available, this is pending packet payload bytes; otherwise it derives socket memory occupancy from TIOCOUTQ and SO_SNDBUF. These are not directly equivalent to Android's 28-packet queue. reduce_bitpool is invoked on EAGAIN at most every 500 ms. This is a congestion notification, not a count of dropped packets.
 
-The opt-in LHDC4LINUX_ABR_PROBE=1 diagnostic records min/mean/max unsent bytes per approximately 100 ms window and the rate-limited blocked callbacks. It never alters the rate, even when congestion occurs. Without the environment variable it emits no probe logs. Record healthy fixed-rate and congested fixed-rate windows before choosing Linux thresholds; do not change socket buffer size. Do not enable adaptive control until feedback has been calibrated.
+The opt-in LHDC4LINUX_ABR_PROBE=1 diagnostic records min/mean/max unsent bytes per approximately 100 ms window and the rate-limited blocked callbacks. It never alters the rate, even when congestion occurs. Without the environment variable it emits no probe logs. Record healthy fixed-rate and congested fixed-rate windows before choosing Linux thresholds; do not change socket buffer size. The first Arch/48 kHz calibration shows typical median pending bytes below 1 KB through 800 kbps, with a transient 800 kbps bottleneck near 10 KB and sustained 900 kbps congestion near 11.5 KB.
 
-Use the already verified live bitrate setter for adaptive decisions; the plugin owns adaptive mode and must not invoke the upstream global legacy ABR table. Preserve fixed rate behavior.
+## Experimental implementation
+
+Quality 13 selects adaptive. The plugin owns the state and calls the fixed-rate encoder API, avoiding the legacy global ABR state. Explicitly retain the test override of peer advertised maximum for adaptive (900/1000 by sample rate), as for fixed modes; production peer-cap policy remains unresolved. Start at 400, reset state on adaptive entry, preserve fixed quality on leaving adaptive. Pending bytes are averaged over approximately 100 ms. Use these initial bands: <=2000 low; 2001–4999 hold; 5000–7499 moderate; 7500–9999 high; 10000–11499 severe; >=11500 or an EAGAIN notification emergency. During recovery grace emergency triggers one step without marking the intermediate rate failed. These are provisional thresholds, calibrated only on one Linux transport at 48 kHz, and socket memory occupancy fallback may need separate tuning. No socket buffer changes. Retry counters count active windows, not wall-clock seconds; long pauses reset the current streak without advancing the timers. Probe mode logs both windows and decisions; otherwise log decisions at info level. The SPA quality value reports selected mode, not instantaneous effective adaptive rate.
+
+Run deterministic policy checks before hardware testing:
+
+```sh
+cc -std=c11 -Wall -Wextra -Werror -Iwork/pipewire/spa/plugins/bluez5 tests/check_abr.c -o /tmp/lhdc4linux-check-abr
+/tmp/lhdc4linux-check-abr
+```
+
