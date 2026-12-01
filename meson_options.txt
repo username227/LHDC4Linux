@@ -1,0 +1,4 @@
+option('stock_source', type: 'string', value: 'work/pipewire-stock', description: 'Matching patched PipeWire source tree')
+option('lhdc_plugin', type: 'string', value: 'work/pipewire-stock/build-minimal/spa/plugins/bluez5/libspa-codec-bluez5-lhdc.so', description: 'Actual LHDC codec plugin to test')
+option('encoder_library', type: 'string', value: 'work/stage/lib/liblhdc4linux-encoder.so', description: 'Actual private encoder to test')
+option('native_codec_dir', type: 'string', value: '/usr/lib/spa-0.2/bluez5', description: 'Unmodified distribution codec plugin directory')

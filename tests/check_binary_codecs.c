@@ -194,11 +194,14 @@ static unsigned packet(struct stream *s, int lhdc)
 				CHECK(out[13] == (uint8_t)(s->media_seq + 1));
 			s->media_seq = out[13];
 			s->have_seq = 1;
-			bps = (unsigned)((total - header) * 1600 / frames);
+			unsigned samples = block / (2 * (s->depth / 8));
+			CHECK(samples == (s->rate == 96000 ? 480 : 240));
+			bps = (unsigned)((uint64_t)(total - header) * 8 * s->rate /
+				(samples * frames));
 			int reported;
 			read_props(s, &reported);
 			CHECK(reported == (int)bps);
-			s->timestamp += frames * (s->rate / 200);
+			s->timestamp += frames * samples;
 		} else {
 			/* LDAC at 48 kHz has 128 PCM samples per frame. */
 			CHECK(s->rate == 48000);

@@ -8,10 +8,16 @@ Do not replace native codec plugins with freshly compiled copies in this test.
 ## Binary integration gate
 
 ```sh
-tests/check-binary-codecs.sh work/pipewire-stock \
-  work/pipewire-stock/build-minimal/spa/plugins/bluez5/libspa-codec-bluez5-lhdc.so \
-  /usr/lib/spa-0.2/bluez5
+meson setup build-tests
+meson test -C build-tests --print-errorlogs
 ```
+
+The standalone root Meson project registers four named tests:
+`encoder-configurations`, `adaptive-state-machine`, `controller`, and
+`binary-codec-integration`. All must pass. Meson writes a JUnit report to
+`build-tests/meson-logs/testlog.junit.xml`. Paths can be overridden with
+`-Dstock_source=...`, `-Dlhdc_plugin=...`, `-Dencoder_library=...`, and
+`-Dnative_codec_dir=...`. The old shell entry point now delegates to Meson.
 
 On Debian-family systems the native path is typically
 `/usr/lib/$(dpkg-architecture -qDEB_HOST_MULTIARCH)/spa-0.2/bluez5`.

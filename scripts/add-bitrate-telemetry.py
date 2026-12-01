@@ -4,6 +4,28 @@
 import sys
 from pathlib import Path
 
+def correct_frame_duration(c):
+    """Use the encoder's actual PCM frame length, including 44.1 kHz."""
+    old = "(int32_t)((uint64_t)written * 1600 / frames)"
+    new = ("(int32_t)((uint64_t)written * 8 * this->rate /\n"
+           "\t\t\t (frames * this->telemetry_frame_samples))")
+    if new in c:
+        return c
+    anchors = [
+        ("\tstruct props *telemetry;\n",
+         "\tstruct props *telemetry;\n\tuint32_t telemetry_frame_samples;\n"),
+        ("\tthis->telemetry = props;\n",
+         "\tthis->telemetry = props;\n\tthis->telemetry_frame_samples = block_samples;\n"),
+        ("/* LHDCv5 is negotiated with 5 ms frames. Measure encoded payload,",
+         "/* Measure encoded payload over the actual PCM frame duration,"),
+        (old, new),
+    ]
+    for before, after in anchors:
+        if c.count(before) != 1:
+            raise SystemExit("Unexpected frame-duration correction anchor: " + repr(before))
+        c = c.replace(before, after, 1)
+    return c
+
 def add_telemetry(root):
     base = Path(root) / "spa/plugins/bluez5"
     codec = base / "a2dp-codec-lhdc.c"
@@ -11,7 +33,12 @@ def add_telemetry(root):
     c, s = codec.read_text(), sink.read_text()
     marker = "lhdc4linux.encoded-bps"
     if marker in c and marker in s:
-        print("Bitrate telemetry already present")
+        corrected = correct_frame_duration(c)
+        if corrected != c:
+            codec.write_text(corrected)
+            print("Corrected encoded bitrate for actual PCM frame duration")
+        else:
+            print("Bitrate telemetry already present and corrected")
         return
     if marker in c or marker in s:
         raise SystemExit("Partially applied telemetry; restore sources first")
@@ -120,7 +147,7 @@ static void update_delay_event(void *data, uint64_t count)""")
     s = change(s, "\tthis->codec_data = NULL;\n}\n\nstatic int do_stop",
         "\tthis->codec_data = NULL;\n\tlhdc_telemetry_stop(this);\n}\n\nstatic int do_stop")
     # Write only after all anchors have been checked.
-    codec.write_text(c)
+    codec.write_text(correct_frame_duration(c))
     sink.write_text(s)
     print("Added LHDC-only encoded bitrate telemetry")
 
