@@ -20,4 +20,6 @@ prepare https://github.com/DBeidachazi/liblhdcv5.git 0df76b08196dc26e46040418927
 prepare https://github.com/DBeidachazi/pipewire.git 7bd4a212127088e80570a125414e474fce58611d work/pipewire patches/pipewire-fixed-rates.patch
 git -C work/pipewire apply --check "$PWD/patches/pipewire-live-quality.patch"
 git -C work/pipewire apply "$PWD/patches/pipewire-live-quality.patch"
+git -C work/pipewire apply --check "$PWD/patches/pipewire-abr-probe.patch"
+git -C work/pipewire apply "$PWD/patches/pipewire-abr-probe.patch"
 printf 'Prepared pinned sources. Nothing installed.\n'

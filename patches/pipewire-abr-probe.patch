@@ -1,0 +1,106 @@
+diff --git a/spa/plugins/bluez5/a2dp-codec-lhdc.c b/spa/plugins/bluez5/a2dp-codec-lhdc.c
+--- a/spa/plugins/bluez5/a2dp-codec-lhdc.c
++++ b/spa/plugins/bluez5/a2dp-codec-lhdc.c
+@@ -6,6 +6,7 @@
+ #include <stdint.h>
+ #include <stdlib.h>
+ #include <string.h>
++#include <time.h>
+ 
+ #include <spa/param/audio/format.h>
+ #include <spa/param/props.h>
+@@ -113,6 +114,11 @@
+ 	uint32_t min_bitrate_index;
+ 	uint32_t max_bitrate_index;
+ 	uint32_t active_quality;
++	bool abr_probe;
++	uint64_t probe_since;
++	uint64_t probe_sum;
++	size_t probe_min, probe_max;
++	unsigned int probe_count, probe_eagain;
+ };
+ 
+ static const struct lhdc_format_config *select_format_config(uint32_t config)
+@@ -649,6 +655,8 @@
+ 	this->min_bitrate_index = min_bitrate_index;
+ 	this->max_bitrate_index = max_bitrate_index;
+ 	this->active_quality = quality;
++	this->abr_probe = getenv("LHDC4LINUX_ABR_PROBE") != NULL &&
++		spa_streq(getenv("LHDC4LINUX_ABR_PROBE"), "1");
+ 	return this;
+ 
+ error:
+@@ -696,11 +704,64 @@
+ 		return -EIO;
+ 	}
+ 	this->active_quality = quality;
++	this->probe_since = 0;
++	this->probe_count = 0;
++	this->probe_eagain = 0;
++	this->probe_sum = 0;
+ 	spa_log_info(log_, "LHDC4Linux live quality request %u, effective index %u",
+ 			p->quality, quality);
+ 	return 0;
+ }
+ 
++/* Measurement only. The backend passes pending payload bytes with TX
++ * completion feedback, or socket buffer occupancy as a fallback.
++ * Never assume these are Android's queue depth in packets.
++ */
++static int codec_abr_probe(void *data, size_t unsent)
++{
++	struct impl *this = data;
++	struct timespec ts;
++	uint64_t now;
++
++	if (!this->abr_probe)
++		return 0;
++	if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
++		return 0;
++	now = (uint64_t)ts.tv_sec * 1000000000ULL + ts.tv_nsec;
++	if (this->probe_count == 0) {
++		this->probe_since = now;
++		this->probe_min = this->probe_max = unsent;
++	}
++	if (unsent < this->probe_min)
++		this->probe_min = unsent;
++	if (unsent > this->probe_max)
++		this->probe_max = unsent;
++	this->probe_sum += unsent;
++	this->probe_count++;
++	if (now - this->probe_since >= 100000000ULL) {
++		spa_log_warn(log_, "LHDC4Linux ABR probe index=%u rate=%u "
++				"unsent_min=%zu unsent_avg=%zu unsent_max=%zu "
++				"samples=%u blocked_callbacks=%u",
++				this->active_quality, this->rate, this->probe_min,
++				(size_t)(this->probe_sum / this->probe_count),
++				this->probe_max, this->probe_count, this->probe_eagain);
++		this->probe_count = this->probe_eagain = 0;
++		this->probe_sum = 0;
++	}
++	return 0;
++}
++
++/* media-sink invokes reduce_bitpool on EAGAIN, rate limited to 500 ms.
++ * Count notifications only; fixed modes must never change quality here.
++ */
++static int codec_probe_blocked(void *data)
++{
++	struct impl *this = data;
++	if (this->abr_probe)
++		this->probe_eagain++;
++	return 0;
++}
++
+ static int codec_get_block_size(void *data)
+ {
+ 	struct impl *this = data;
+@@ -802,6 +863,8 @@
+ 	.init = codec_init,
+ 	.deinit = codec_deinit,
+ 	.update_props = codec_update_props,
++	.abr_process = codec_abr_probe,
++	.reduce_bitpool = codec_probe_blocked,
+ 	.get_block_size = codec_get_block_size,
+ 	.start_encode = codec_start_encode,
+ 	.encode = codec_encode,

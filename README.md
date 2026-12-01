@@ -4,7 +4,7 @@ Enhanced LHDC V5 Bluetooth audio for PipeWire.
 
 **Development preview — not installable or released.** This branch begins the
 source-level port of the Moto G84 Android test5 implementation. The fixed-rate encoder and plugin have compiled and played LHDC v5 audio on the
-initial Arch Linux test system. Runtime switching is experimental and untested.
+initial Arch Linux test system. Fixed-rate runtime switching has been verified at 600, 700 and 800 kbps.
 
 ## Fixed quality modes
 
@@ -62,6 +62,11 @@ The reported property is the requested quality; negotiated minimums and
 sample-rate ceilings can clamp the actual rate. Actual encoded output needs
 capture-based verification. Do not use quality 13 for live switching yet.
 Runtime quality changes are not persisted across node recreation.
+
+## Adaptive feedback calibration
+
+See [the Android test5 policy and Linux feedback plan](docs/adaptive.md).
+The opt-in ABR probe measures congestion without changing fixed rates.
 
 ## Scope
 
