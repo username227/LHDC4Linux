@@ -18,10 +18,16 @@ patch -d build/encoder -Np1 --fuzz=0 -i "$root/patches/encoder-fixed-rates.patch
 abi=$(awk '$1 == "#define" && $2 == "SPA_VERSION_BLUEZ5_CODEC_MEDIA" {print $3}' "$stock/spa/plugins/bluez5/media-codecs.h")
 case "$abi" in
   16) pw_patch=pipewire-lhdc.patch;;
+  7) pw_patch=pipewire-lhdc-abi7.patch;;
   12) pw_patch=pipewire-lhdc-abi12.patch;;
   *) echo "Unsupported native codec ABI: $abi" >&2; exit 1;;
 esac
 patch -d "$stock" -Np1 --fuzz=0 -i "$root/patches/$pw_patch"
+if [[ "$target" == ubuntu-24.04 ]]; then
+  export PATH="/usr/lib/rust-1.85/bin:$PATH"
+fi
+rustc --version
+cargo --version
 cargo fetch --locked --manifest-path build/encoder/aosp/Cargo.toml
 CARGO_NET_OFFLINE=true make -C build/encoder PREFIX="$root/build/stage" install
 multiarch=$(dpkg-architecture -qDEB_HOST_MULTIARCH)
@@ -55,7 +61,12 @@ for p in pipewire pipewire-bin pipewire-pulse libpipewire-0.3-0t64 libspa-0.2-bl
   deps+=("$p (= $(dpkg-query -W -f='${Version}' "$p"))")
 done
 depends=$(printf '%s, ' "${deps[@]}")
-depends+="wireplumber (>= 0.5), bluez, dbus, python3, python3-gi, pulseaudio-utils, gir1.2-gtk-3.0, gir1.2-ayatanaappindicator3-0.1, libayatana-appindicator3-1, libc6, libgcc-s1, libdbus-1-3, libusb-1.0-0"
+if [[ "$target" == ubuntu-24.04 ]]; then
+  depends+="wireplumber (>= 0.4.17), wireplumber (<< 0.5), "
+else
+  depends+="wireplumber (>= 0.5), "
+fi
+depends+="bluez, dbus, python3, python3-gi, pulseaudio-utils, gir1.2-gtk-3.0, gir1.2-ayatanaappindicator3-0.1, libayatana-appindicator3-1, libc6, libgcc-s1, libdbus-1-3, libusb-1.0-0"
 version="0.1.0-1+${target//-/.}"
 arch=$(dpkg --print-architecture)
 cat >"$stage/DEBIAN/control" <<EOF

@@ -119,7 +119,12 @@ static struct stream start(const struct media_codec *c, unsigned rate,
 	uint8_t caps[A2DP_MAX_CAPS_SIZE], config[A2DP_MAX_CAPS_SIZE];
 	struct media_codec_audio_info request = {.rate=rate, .channels=2};
 	struct spa_audio_info info = {0};
-	int n = c->fill_caps(c, 0, NULL, caps);
+	int n;
+#if SPA_VERSION_BLUEZ5_CODEC_MEDIA == 7
+	n = c->fill_caps(c, 0, caps);
+#else
+	n = c->fill_caps(c, 0, NULL, caps);
+#endif
 	CHECK(n > 0 && (size_t)n <= sizeof(caps));
 	if (lhdc) {
 		a2dp_lhdc_v5_t peer;
@@ -130,7 +135,7 @@ static struct stream start(const struct media_codec *c, unsigned rate,
 		peer.bitrate_and_depth |= depth == 16 ? LHDC_V5_BIT_FMT_16 : LHDC_V5_BIT_FMT_24;
 		memcpy(caps, &peer, sizeof(peer));
 	}
-#if SPA_VERSION_BLUEZ5_CODEC_MEDIA == 12
+#if SPA_VERSION_BLUEZ5_CODEC_MEDIA == 7 || SPA_VERSION_BLUEZ5_CODEC_MEDIA == 12
 	n = c->select_config(c, 0, caps, n, &request, NULL, config);
 #elif SPA_VERSION_BLUEZ5_CODEC_MEDIA == 16
 	n = c->select_config(c, 0, caps, n, &request, NULL, config, NULL);

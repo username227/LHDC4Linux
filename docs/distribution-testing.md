@@ -98,6 +98,10 @@ signature and main-loop telemetry lifecycle. Both ABI-12 and ABI-16 builds
 must pass the same five tests and package removal checks. This port remains
 experimental until CI passes; do not advertise support before then.
 
-Ubuntu 24.04 uses PipeWire 1.0.5 (ABI 7) and WirePlumber 0.4.17. Its codec
-callbacks, telemetry integration and WirePlumber configuration need a
-separate port. The compatibility gate intentionally continues to reject it.
+Ubuntu 24.04 uses PipeWire 1.0.5 (ABI 7) and WirePlumber 0.4.17. An
+experimental source-specific ABI-7 patch adapts the older callback signatures
+and telemetry lifecycle. The virtual fixture uses WirePlumber 0.4 Lua
+configuration instead of 0.5 fragments; the installed overlay still uses
+the same systemd environment drop-in. All five tests remain mandatory.
+The encoder builds with Ubuntu's versioned Rust 1.85 toolchain. Support
+remains unverified until CI and relevant hardware tests pass.

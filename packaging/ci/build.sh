@@ -98,6 +98,11 @@ else
   abi=$(awk '$1 == "#define" && $2 == "SPA_VERSION_BLUEZ5_CODEC_MEDIA" {print $3}' "$source_tree/spa/plugins/bluez5/media-codecs.h")
   case "$abi" in
     16) ;;
+    7)
+      [[ "$target" == ubuntu-24.04 && "${source_version#*:}" == 1.0.5-* ]] || {
+        echo "No reviewed ABI-7 source port for $target $source_version" >&2; exit 1;
+      }
+      ;;
     12)
       # ABI-12 port is initially scoped to Debian's PipeWire 1.4.2.
       [[ "$target" == debian-13 && "${source_version#*:}" == 1.4.2-* ]] || {
@@ -107,8 +112,15 @@ else
     *) echo "Native codec ABI $abi requires a version-specific port; refusing an incompatible binary." >&2; exit 1;;
   esac
   wp_version=$(dpkg-query -W -f='${Version}' wireplumber)
-  dpkg --compare-versions "$wp_version" ge 0.5 || { echo "WirePlumber 0.4 requires a separate port"; exit 1; }
-  apt-get install -y --no-install-recommends "${apt_args[@]}" rustc cargo gettext \
+  rust_packages=(rustc cargo)
+  if [[ "$target" == ubuntu-24.04 ]]; then
+    [[ "$wp_version" == 0.4.17-* ]] || { echo "Unreviewed WirePlumber version: $wp_version"; exit 1; }
+    # The encoder needs Rust >=1.82; use Ubuntu's versioned toolchain.
+    rust_packages=(rustc-1.85 cargo-1.85)
+  else
+    dpkg --compare-versions "$wp_version" ge 0.5 || { echo "WirePlumber 0.4 requires a separate port"; exit 1; }
+  fi
+  apt-get install -y --no-install-recommends "${apt_args[@]}" "${rust_packages[@]}" gettext \
     libasound2-dev libdrm-dev libncurses-dev libdbus-1-dev libbluetooth-dev \
     libusb-1.0-0-dev libglib2.0-dev libudev-dev libsbc-dev liblc3-dev
   [[ "$(dpkg-query -W -f='${source:Version}' libspa-0.2-bluetooth)" == "$source_version" ]]

@@ -76,9 +76,32 @@ def inner(args):
             PULSE_SERVER="unix:" + str(runtime / "pulse/native"),
             SPA_PLUGIN_DIR=str(overlay) + ":" + str(Path(args.native).resolve().parent),
             LC_ALL="C", GIO_USE_VFS="local", PYTHONFAULTHANDLER="1")
-        wp = base / "config/wireplumber/wireplumber.conf.d"
-        wp.mkdir(parents=True)
-        (wp / "99-virtual-peer.conf").write_text("""
+        import re
+        wp_version = run("wireplumber", "--version")
+        match = re.search(r"(?:wireplumber|libwireplumber)[^\n]*?\b(0\.\d+\.\d+)", wp_version, re.I)
+        if not match:
+            raise RuntimeError("Cannot determine WirePlumber version: " + wp_version)
+        if match[1].startswith("0.4."):
+            wp = base / "config/wireplumber"
+            bt = wp / "bluetooth.lua.d"
+            bt.mkdir(parents=True)
+            (bt / "80-virtual-peer.lua").write_text("""
+bluez_monitor.properties["with-logind"] = false
+bluez_monitor.properties["bluez5.roles"] = "[ a2dp_sink a2dp_source ]"
+bluez_monitor.properties["bluez5.codecs"] = "[ lhdc_v5 ldac sbc ]"
+bluez_monitor.properties["bluez5.default.rate"] = 48000
+""")
+            main = wp / "main.lua.d"
+            main.mkdir()
+            (main / "80-virtual-peer.lua").write_text("""
+alsa_monitor.enabled = false
+v4l2_monitor.enabled = false
+libcamera_monitor.enabled = false
+""")
+        else:
+            wp = base / "config/wireplumber/wireplumber.conf.d"
+            wp.mkdir(parents=True)
+            (wp / "99-virtual-peer.conf").write_text("""
 wireplumber.profiles = { main = {
   monitor.bluez.seat-monitoring = disabled
   monitor.alsa = disabled
