@@ -39,7 +39,7 @@ ABI. Existing controller and ABR state-machine tests are included.
 A pass is **binary codec compatibility**, not a claim that BlueZ or
 WirePlumber has successfully switched profiles on a real or virtual peer.
 
-## Experimental virtual Bluetooth integration
+## Virtual Bluetooth integration
 
 ```sh
 meson configure build-tests -Dvirtual_bluetooth=true
@@ -64,19 +64,21 @@ returning to fixed quality; it does not assert automatic upward/downward
 adaptation on the synthetic socket. The required binary integration and ABR
 tests exercise those transitions using controlled queue feedback.
 
-The virtual suite is internal development/CI only, not part of package builds.
-It remains optional/experimental, including in distribution CI,
-until independently validated and demonstrated reliable. A failed fixture
-must not be reported as a codec regression without investigating its logs.
+The virtual suite is internal development/CI only, not part of ordinary package builds.
+All five tests passed against the installed Arch package after the fixture's
+private encoder lookup was corrected. The development distribution workflow
+requires all five tests against each installed candidate before uploading a package.
+A failed fixture must not be reported as a codec regression without investigating
+its logs. See [development CI](../packaging/ci/README.md) for target details.
 
 ## Additional release gates (pending validation)
 
 - Build and install each distribution-specific package against its precise
   installed PipeWire version and confirm the three private libraries resolve
   without build-directory RPATHs or replaced native libraries.
-- Continue validating the optional virtual-peer fixture; add device-loss and
-  tray restoration coverage when practical. Do not block packaging on an
-  unvalidated fixture. Require the four established Meson tests in release CI.
+- Require all five Meson tests in internal distribution CI; add device-loss and
+  tray restoration coverage when practical. Keep the virtual test opt-in for
+  ordinary local builds, since it requires additional daemon and D-Bus dependencies.
 - Validate the shared Meson installation target (see [installation](installation.md)),
   audit upstream and transitive dependency license notices, and enforce the exact
   distribution PipeWire package version in each package's dependency metadata.
