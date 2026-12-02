@@ -10,9 +10,8 @@ license=('GPL-3.0-or-later' 'MIT' 'Apache-2.0')
 # The private Bluetooth SPA backend is tied to this exact distro build.
 _pwver=1.6.12
 _pwpkgver=1:1.6.12-1
-_project_commit=65e5b7b
+_project_commit=eec5171cbff4b5c9fc053c4696cf64aef4458a82b7544bfc43295de4ef0c1418
 _encoder_commit=0df76b08196dc26e460404189279b17a7101af74
-_donor_commit=7bd4a212127088e80570a125414e474fce58611d
 
 depends=(
   "pipewire=${_pwpkgver}"
@@ -38,44 +37,25 @@ conflicts=(
 # No replaces/provides: do not substitute for the competing implementation.
 options=('!lto')
 
-# All Git sources are selected before prepare(). The project revision is the
-# tested shared-install snapshot, not the moving development branch.
 source=(
   "LHDC4Linux::git+${url}.git#commit=${_project_commit}"
   "encoder::git+https://github.com/DBeidachazi/liblhdcv5.git#commit=${_encoder_commit}"
-  "pipewire-donor::git+https://github.com/DBeidachazi/pipewire.git#commit=${_donor_commit}"
   "pipewire-stock::git+https://github.com/PipeWire/pipewire.git#tag=${_pwver}"
 )
-sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP')
+sha256sums=('SKIP' 'SKIP' 'SKIP')
 
 prepare() {
-  cd "$srcdir/LHDC4Linux"
-  mkdir -p build
-  cp -a "$srcdir/encoder" build/encoder
-  cp -a "$srcdir/pipewire-donor" build/pipewire
-  cp -a "$srcdir/pipewire-stock" build/pipewire-stock
-
-  git -C build/encoder apply "$PWD/patches/encoder-fixed-rates.patch"
-  local patch
-  for patch in fixed-rates live-quality abr-probe adaptive recovery early-congestion; do
-    git -C build/pipewire apply "$PWD/patches/pipewire-$patch.patch"
-  done
-
-  # Development preview uses the upstream release already tested on Arch.
-  # Before public release, audit/apply the exact Arch downstream source patches.
-  python scripts/backport-lhdc.py build/pipewire-stock build/pipewire
-  git -C build/pipewire-stock diff --check
-
-  # Download locked Rust dependencies during preparation, not compilation.
-  cargo fetch --locked --manifest-path build/encoder/aosp/Cargo.toml
+  patch -d "$srcdir/encoder" -Np1 --fuzz=0 -i "$srcdir/LHDC4Linux/patches/encoder-fixed-rates.patch"
+  patch -d "$srcdir/pipewire-stock" -Np1 --fuzz=0 -i "$srcdir/LHDC4Linux/patches/pipewire-lhdc.patch"
+  cargo fetch --locked --manifest-path "$srcdir/encoder/aosp/Cargo.toml"
 }
 
 build() {
   cd "$srcdir/LHDC4Linux"
-  CARGO_NET_OFFLINE=true make -C build/encoder PREFIX="$PWD/build/stage" install
+  CARGO_NET_OFFLINE=true make -C "$srcdir/encoder" PREFIX="$PWD/build/stage" install
 
   PKG_CONFIG_PATH="$PWD/build/stage/lib/pkgconfig" \
-    meson setup build/pipewire-stock/build-minimal build/pipewire-stock \
+    meson setup build/pipewire "$srcdir/pipewire-stock" \
       --prefix=/usr --libdir=lib --datadir=share \
       --buildtype=plain --wrap-mode=nodownload \
       -Dauto_features=disabled -Dspa-plugins=enabled -Dbluez5=enabled -Ddbus=enabled \
@@ -85,16 +65,16 @@ build() {
       '-Dsession-managers=[]' \
       -Dtests=disabled -Dexamples=disabled -Ddocs=disabled -Dman=disabled
 
-  ninja -C build/pipewire-stock/build-minimal \
+  ninja -C build/pipewire \
     spa/plugins/bluez5/libspa-bluez5.so \
     spa/plugins/bluez5/libspa-codec-bluez5-lhdc.so
 
   meson setup build-package \
     --prefix=/usr --libdir=lib --sysconfdir=/etc \
     --buildtype=plain --wrap-mode=nodownload \
-    -Dstock_source=build/pipewire-stock \
-    -Dbluez_backend=build/pipewire-stock/build-minimal/spa/plugins/bluez5/libspa-bluez5.so \
-    -Dlhdc_plugin=build/pipewire-stock/build-minimal/spa/plugins/bluez5/libspa-codec-bluez5-lhdc.so \
+    -Dstock_source="$srcdir/pipewire-stock" \
+    -Dbluez_backend=build/pipewire/spa/plugins/bluez5/libspa-bluez5.so \
+    -Dlhdc_plugin=build/pipewire/spa/plugins/bluez5/libspa-codec-bluez5-lhdc.so \
     -Dencoder_library=build/stage/lib/liblhdc4linux-encoder.so \
     -Dnative_codec_dir=/usr/lib/spa-0.2/bluez5 \
     -Dinstall_overlay=true -Dvirtual_bluetooth=false
