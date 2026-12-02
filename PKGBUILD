@@ -50,8 +50,6 @@ sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP')
 
 prepare() {
   cd "$srcdir/LHDC4Linux"
-  # Only remove generated copies in makepkg's disposable source workspace.
-  rm -rf work build-package
   mkdir -p work
   cp -a "$srcdir/encoder" work/encoder
   cp -a "$srcdir/pipewire-donor" work/pipewire
