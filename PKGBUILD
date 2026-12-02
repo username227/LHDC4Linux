@@ -35,6 +35,7 @@ conflicts=(
 )
 # No replaces/provides: do not substitute for the competing implementation.
 options=('!lto')
+install=lhdc4linux.install
 
 source=(
   "LHDC4Linux::git+${url}.git#tag=v${pkgver}"

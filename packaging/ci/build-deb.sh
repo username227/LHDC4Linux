@@ -55,6 +55,8 @@ meson test -C build-deb --print-errorlogs
 stage="$root/build/deb-root"
 DESTDIR="$stage" meson install -C build-deb --no-rebuild
 mkdir -p "$stage/DEBIAN"
+install -m755 "$root/packaging/debian/wireplumber-restart" "$stage/DEBIAN/postinst"
+install -m755 "$root/packaging/debian/wireplumber-restart" "$stage/DEBIAN/postrm"
 # Match each exact installed binary version, including distro revisions.
 deps=()
 for p in pipewire pipewire-bin pipewire-pulse libpipewire-0.3-0t64 libspa-0.2-bluetooth libspa-0.2-modules; do

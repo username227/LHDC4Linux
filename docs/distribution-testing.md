@@ -83,6 +83,8 @@ its logs. See [development CI](../packaging/ci/README.md) for target details.
   audit upstream and transitive dependency license notices, and enforce the exact
   distribution PipeWire package version in each package's dependency metadata.
   Neither Meson nor the package build may restart live user services.
+  Debian/Ubuntu maintainer scripts may refresh already-running user services
+  during package installation/removal; Arch prints manual instructions.
 - Test upgrades and uninstall/rollback in disposable distribution images.
 
 Physical RF congestion, Bluetooth controller behavior, device-specific

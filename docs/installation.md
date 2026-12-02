@@ -65,8 +65,16 @@ Do not force installation or bypass version dependencies. On Arch, remove the
 overlay before upgrading PipeWire if a matching updated overlay is not available;
 do not hold back security updates to keep it installed.
 
-To activate or deactivate the overlay after package installation or removal,
-disconnect the headphones and run these commands as the desktop user:
+Debian and Ubuntu packages attempt to reload user service definitions and
+restart already-running WirePlumber services after installation, upgrade or
+removal. They respect the administrator's service policy, skip inactive
+services and do not fail installation if a user manager cannot be reached.
+Arch packages only display manual instructions.
+
+Restarting WirePlumber interrupts audio; disconnect Bluetooth headphones
+before installing, upgrading or removing the package if possible.
+On Arch, or if automatic activation/deactivation is unsuccessful on Debian
+or Ubuntu, run these commands as the desktop user:
 
 ```sh
 systemctl --user daemon-reload
@@ -78,7 +86,8 @@ Restarting WirePlumber temporarily interrupts audio. The tray launches at
 graphical login; for the current session run `lhdc4linux tray`.
 
 Remove with `sudo pacman -R lhdc4linux` (Arch) or
-`sudo apt purge lhdc4linux` (Debian/Ubuntu), then reload and restart WirePlumber.
+`sudo apt purge lhdc4linux` (Debian/Ubuntu). On Arch, manually reload and
+restart WirePlumber; Debian/Ubuntu attempt this automatically.
 User bitrate preferences remain in the user's state directory.
 
 Installation, all five tests and removal were validated in all five CI

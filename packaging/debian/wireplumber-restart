@@ -1,0 +1,36 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Installed as postinst and postrm. Never start an inactive user service.
+set -e
+
+case "$1" in
+    configure|remove) ;;
+    *) exit 0 ;;
+esac
+
+# Skip offline images, chroots with a separate root and non-systemd hosts.
+[ -z "${DPKG_ROOT:-}" ] || exit 0
+[ -d /run/systemd/system ] || exit 0
+command -v systemctl >/dev/null 2>&1 || exit 0
+
+# Respect the administrator's Debian service-management policy.
+if [ -x /usr/sbin/policy-rc.d ]; then
+    status=0
+    /usr/sbin/policy-rc.d wireplumber.service restart || status=$?
+    case "$status" in
+        0|104) ;;
+        *) exit 0 ;;
+    esac
+fi
+
+# Target existing user managers, not the root package manager's user bus.
+# Explicit try-restart avoids starting WirePlumber in inactive sessions.
+units=$(systemctl --no-legend --plain --no-pager list-units --type=service --state=running 'user@*.service') || exit 0
+for uid in $(printf '%s\n' "$units" | sed -n 's/^user@\([0-9][0-9]*\)\.service[[:space:]].*/\1/p'); do
+    if ! systemctl --user --machine="$uid@" daemon-reload ||
+       ! systemctl --user --machine="$uid@" try-restart wireplumber.service; then
+        echo "LHDC4Linux: could not refresh WirePlumber for user $uid; restart it manually if necessary." >&2
+    fi
+done
+
+exit 0
