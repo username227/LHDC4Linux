@@ -1,0 +1,9 @@
+# Development distribution package CI
+
+The development-only workflow builds in native x86_64 distribution containers. Each successful job uploads its installable package, checksums, version manifest, and separate test diagnostics. No release is published. A failed job never uploads an installation package. All five tests are mandatory, including the virtual BlueZ integration suite; the ordinary Arch PKGBUILD still runs the four lightweight tests.
+
+Targets: Arch (current pinned package), Ubuntu 26.04, Debian 13 with explicitly enabled official trixie-backports, Debian 13 stock, and Ubuntu 24.04 (Mint 22 base). Stock Debian 13 and Ubuntu 24.04 are expected to fail the ABI gate until native compatibility ports are implemented; Ubuntu 24.04 also needs WirePlumber 0.4 support. Debian backports artifacts are NOT compatible with stock Debian or LMDE unless the user already has matching backports packages installed. No automatic distro upgrade is performed on the user's computer.
+
+Debian-family builds extract the exact source version of the installed libspa Bluetooth package, including distribution patches. Arch initially reuses the tested PKGBUILD's upstream 1.6.12 source and exact package pins; the Arch downstream source audit remains required before public release. Distro jobs run independently, with fail-fast disabled. All five suites run against installed private libraries and native codecs. Filesystem rollback checks compare native codec hashes before install, after install and after removal. Physical Bluetooth radio/device tests and GUI desktop tests are separate.
+
+Push a change to development to trigger CI. Download only the artifact matching your distribution and exact PipeWire dependency versions, and inspect the logs. No changes are made to main or the AUR. The workflow is a development candidate until actual CI runs validate it.
