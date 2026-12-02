@@ -102,6 +102,7 @@ else
   apt-get install -y --no-install-recommends "${apt_args[@]}" rustc cargo gettext \
     libasound2-dev libdrm-dev libncurses-dev libdbus-1-dev libbluetooth-dev \
     libusb-1.0-0-dev libglib2.0-dev libudev-dev libsbc-dev liblc3-dev
+  [[ "$(dpkg-query -W -f='${source:Version}' libspa-0.2-bluetooth)" == "$source_version" ]]
   as_builder bash packaging/ci/build-deb.sh "$target" "$source_tree" "$native" "$out/logs"
   package=$(find "$base/repo/dist" -maxdepth 1 -name 'lhdc4linux_*.deb' -type f)
   test -f "$package"
@@ -118,7 +119,10 @@ for library in "$private/bluez5/libspa-bluez5.so" "$private/bluez5/libspa-codec-
   readelf -d "$library" >>"$out/logs/elf.txt"
   ldd "$library" | tee -a "$out/logs/elf.txt"
 done
-! grep -q 'not found' "$out/logs/elf.txt"
+if grep -q 'not found' "$out/logs/elf.txt"; then
+  echo 'Unresolved runtime dependency' >&2
+  exit 1
+fi
 [[ "$(patchelf --print-rpath "$private/bluez5/libspa-codec-bluez5-lhdc.so")" == '$ORIGIN/..' ]]
 [[ -z "$(patchelf --print-rpath "$private/bluez5/libspa-bluez5.so")" ]]
 [[ -z "$(patchelf --print-rpath "$private/liblhdc4linux-encoder.so")" ]]
@@ -163,5 +167,5 @@ cmp "$out/logs/native-before.sha256" "$out/logs/native-removed.sha256"
 mkdir "$out/packages"
 cp "$package" "$out/packages/"
 cp "$out/logs/versions.txt" "$out/packages/"
-(cd "$out/packages"; sha256sum *.deb *.pkg.tar.zst 2>/dev/null || true) >"$out/packages/SHA256SUMS"
+(cd "$out/packages"; sha256sum "$(basename "$package")") >"$out/packages/SHA256SUMS"
 echo "All five tests and package removal checks passed: $target"
