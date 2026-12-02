@@ -14,12 +14,8 @@ fetch_pinned() {
   [[ "$(git -C "$1" rev-parse HEAD)" == "$3" ]]
 }
 fetch_pinned build/encoder https://github.com/DBeidachazi/liblhdcv5.git 0df76b08196dc26e460404189279b17a7101af74
-fetch_pinned build/pipewire https://github.com/DBeidachazi/pipewire.git 7bd4a212127088e80570a125414e474fce58611d
-git -C build/encoder apply "$root/patches/encoder-fixed-rates.patch"
-for patch in fixed-rates live-quality abr-probe adaptive recovery early-congestion; do
-  git -C build/pipewire apply "$root/patches/pipewire-$patch.patch"
-done
-python3 scripts/backport-lhdc.py "$stock" build/pipewire
+patch -d build/encoder -Np1 --fuzz=0 -i "$root/patches/encoder-fixed-rates.patch"
+patch -d "$stock" -Np1 --fuzz=0 -i "$root/patches/pipewire-lhdc.patch"
 cargo fetch --locked --manifest-path build/encoder/aosp/Cargo.toml
 CARGO_NET_OFFLINE=true make -C build/encoder PREFIX="$root/build/stage" install
 multiarch=$(dpkg-architecture -qDEB_HOST_MULTIARCH)
