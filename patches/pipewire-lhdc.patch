@@ -1,0 +1,1296 @@
+diff --git a/spa/include/spa/param/bluetooth/audio.h b/spa/include/spa/param/bluetooth/audio.h
+--- a/spa/include/spa/param/bluetooth/audio.h
++++ b/spa/include/spa/param/bluetooth/audio.h
+@@ -36,6 +36,7 @@
+ 	SPA_BLUETOOTH_AUDIO_CODEC_OPUS_05_DUPLEX,
+ 	SPA_BLUETOOTH_AUDIO_CODEC_OPUS_05_PRO,
+ 	SPA_BLUETOOTH_AUDIO_CODEC_OPUS_G,
++	SPA_BLUETOOTH_AUDIO_CODEC_LHDC_V5,
+ 
+ 	/* HFP */
+ 	SPA_BLUETOOTH_AUDIO_CODEC_CVSD = 0x100,
+diff --git a/spa/include/spa/param/bluetooth/type-info.h b/spa/include/spa/param/bluetooth/type-info.h
+--- a/spa/include/spa/param/bluetooth/type-info.h
++++ b/spa/include/spa/param/bluetooth/type-info.h
+@@ -40,6 +40,7 @@
+ 	{ SPA_BLUETOOTH_AUDIO_CODEC_OPUS_05_DUPLEX, SPA_TYPE_Int, SPA_TYPE_INFO_BLUETOOTH_AUDIO_CODEC_BASE "opus_05_duplex", NULL },
+ 	{ SPA_BLUETOOTH_AUDIO_CODEC_OPUS_05_PRO, SPA_TYPE_Int, SPA_TYPE_INFO_BLUETOOTH_AUDIO_CODEC_BASE "opus_05_pro", NULL },
+ 	{ SPA_BLUETOOTH_AUDIO_CODEC_OPUS_G, SPA_TYPE_Int, SPA_TYPE_INFO_BLUETOOTH_AUDIO_CODEC_BASE "opus_g", NULL },
++	{ SPA_BLUETOOTH_AUDIO_CODEC_LHDC_V5, SPA_TYPE_Int, SPA_TYPE_INFO_BLUETOOTH_AUDIO_CODEC_BASE "lhdc_v5", NULL },
+ 
+ 	{ SPA_BLUETOOTH_AUDIO_CODEC_CVSD, SPA_TYPE_Int, SPA_TYPE_INFO_BLUETOOTH_AUDIO_CODEC_BASE "cvsd", NULL },
+ 	{ SPA_BLUETOOTH_AUDIO_CODEC_MSBC, SPA_TYPE_Int, SPA_TYPE_INFO_BLUETOOTH_AUDIO_CODEC_BASE "msbc", NULL },
+diff --git a/spa/plugins/bluez5/a2dp-codec-caps.h b/spa/plugins/bluez5/a2dp-codec-caps.h
+--- a/spa/plugins/bluez5/a2dp-codec-caps.h
++++ b/spa/plugins/bluez5/a2dp-codec-caps.h
+@@ -194,6 +194,33 @@
+ #define LDAC_SAMPLING_FREQ_176400	0x02
+ #define LDAC_SAMPLING_FREQ_192000	0x01
+ 
++#define LHDC_V5_VENDOR_ID		0x0000053a
++#define LHDC_V5_CODEC_ID		0x4c35
++
++#define LHDC_V5_SAMPLING_FREQ_44100	0x20
++#define LHDC_V5_SAMPLING_FREQ_48000	0x10
++#define LHDC_V5_SAMPLING_FREQ_96000	0x04
++#define LHDC_V5_SAMPLING_FREQ_192000	0x01
++#define LHDC_V5_BIT_FMT_24		0x02
++#define LHDC_V5_BIT_FMT_16		0x04
++
++/* LHDC v5 P7 bitrate_and_depth byte: bit[7:6] min bitrate,
++ * bit[5:4] max bitrate, bit[2:0] bit depth.
++ */
++#define LHDC_V5_MIN_BITRATE_MASK	0xc0
++#define LHDC_V5_MIN_BITRATE_64K		0x00
++#define LHDC_V5_MIN_BITRATE_160K	0x40
++#define LHDC_V5_MIN_BITRATE_256K	0x80
++#define LHDC_V5_MIN_BITRATE_400K	0xc0
++#define LHDC_V5_MAX_BITRATE_MASK	0x30
++#define LHDC_V5_MAX_BITRATE_1000K	0x00
++#define LHDC_V5_MAX_BITRATE_400K	0x10
++#define LHDC_V5_MAX_BITRATE_500K	0x20
++#define LHDC_V5_MAX_BITRATE_900K	0x30
++#define LHDC_V5_VERSION_1		0x01
++#define LHDC_V5_FRAME_LEN_5MS		0x10
++#define LHDC_V5_FEATURE_LL		0x40
++
+ #define FASTSTREAM_VENDOR_ID            0x0000000a
+ #define FASTSTREAM_CODEC_ID             0x0001
+ 
+@@ -318,6 +345,15 @@
+ 	uint8_t channel_mode;
+ } __attribute__ ((packed)) a2dp_ldac_t;
+ 
++typedef struct {
++	a2dp_vendor_codec_t info;
++	uint8_t sampling_freq;
++	uint8_t bitrate_and_depth;
++	uint8_t frame_len_and_version;
++	uint8_t features;
++	uint8_t reserved;
++} __attribute__ ((packed)) a2dp_lhdc_v5_t;
++
+ #if __BYTE_ORDER == __LITTLE_ENDIAN
+ 
+ typedef struct {
+diff --git a/spa/plugins/bluez5/codec-loader.c b/spa/plugins/bluez5/codec-loader.c
+--- a/spa/plugins/bluez5/codec-loader.c
++++ b/spa/plugins/bluez5/codec-loader.c
+@@ -32,6 +32,7 @@
+ {
+ 	static const enum spa_bluetooth_audio_codec order[] = {
+ 		SPA_BLUETOOTH_AUDIO_CODEC_LC3,
++		SPA_BLUETOOTH_AUDIO_CODEC_LHDC_V5,
+ 		SPA_BLUETOOTH_AUDIO_CODEC_LDAC,
+ 		SPA_BLUETOOTH_AUDIO_CODEC_APTX_HD,
+ 		SPA_BLUETOOTH_AUDIO_CODEC_APTX,
+@@ -184,6 +185,7 @@
+ 		MEDIA_CODEC_FACTORY_LIB("aptx"),
+ 		MEDIA_CODEC_FACTORY_LIB("faststream"),
+ 		MEDIA_CODEC_FACTORY_LIB("ldac"),
++		MEDIA_CODEC_FACTORY_LIB("lhdc"),
+ 		MEDIA_CODEC_FACTORY_LIB("sbc"),
+ 		MEDIA_CODEC_FACTORY_LIB("lc3plus"),
+ 		MEDIA_CODEC_FACTORY_LIB("opus"),
+diff --git a/spa/plugins/bluez5/meson.build b/spa/plugins/bluez5/meson.build
+--- a/spa/plugins/bluez5/meson.build
++++ b/spa/plugins/bluez5/meson.build
+@@ -251,3 +251,13 @@
+         )
+   endif
+ endforeach
++
++# LHDC4Linux extension (stock ABI-16 headers).
++lhdc4linux_dep = dependency('lhdc4linux-encoder', required : true)
++bluez_codec_lhdc = shared_library('spa-codec-bluez5-lhdc',
++  [ 'a2dp-codec-lhdc.c', 'media-codecs.c' ],
++  include_directories : [ configinc ],
++  c_args : codec_args,
++  dependencies : [ spa_dep, lhdc4linux_dep ],
++  install : true,
++  install_dir : spa_plugindir / 'bluez5')
+diff --git a/spa/plugins/bluez5/media-sink.c b/spa/plugins/bluez5/media-sink.c
+--- a/spa/plugins/bluez5/media-sink.c
++++ b/spa/plugins/bluez5/media-sink.c
+@@ -183,6 +183,8 @@
+ 
+ 	uint64_t packet_delay_ns;
+ 	struct spa_source *update_delay_event;
++	struct spa_source *lhdc_telemetry_timer;
++	int32_t lhdc_last_bps;
+ 
+ 	uint32_t encoder_delay;
+ 
+@@ -513,6 +515,65 @@
+ 	}
+ }
+ 
++/* Main-loop-only: invalidate cached Props when the measured rate changes.
++ * The existing codec ABI is untouched. Native codecs never use this timer. */
++static void lhdc_telemetry_changed(void *data, uint64_t expirations)
++{
++	struct impl *this = data;
++	uint8_t buffer[1024];
++	struct spa_pod_builder b = SPA_POD_BUILDER_INIT(buffer, sizeof(buffer));
++	struct spa_pod *param = NULL, *extra = NULL;
++	const char *key = NULL;
++	int32_t bps = 0;
++
++	if (this->codec_props && this->transport && this->codec->enum_props &&
++	    this->codec->enum_props(this->codec_props,
++			this->transport->device->settings, SPA_PARAM_Props, 0,
++			&b, &param) == 1 &&
++	    spa_pod_parse_object(param, SPA_TYPE_OBJECT_Props, NULL,
++			SPA_PROP_params, SPA_POD_Pod(&extra)) >= 0 &&
++	    extra && spa_pod_parse_struct(extra, SPA_POD_String(&key),
++			SPA_POD_Int(&bps)) >= 0 &&
++	    key && spa_streq(key, "lhdc4linux.encoded-bps")) {
++		/* bps is the last complete encoded packet's payload rate. */
++	} else {
++		bps = 0;
++	}
++	if (bps != this->lhdc_last_bps) {
++		this->lhdc_last_bps = bps;
++		this->info.change_mask |= SPA_NODE_CHANGE_MASK_PARAMS;
++		this->params[IDX_Props].flags ^= SPA_PARAM_INFO_SERIAL;
++		emit_node_info(this, false);
++	}
++}
++
++static void lhdc_telemetry_start(struct impl *this)
++{
++	struct timespec period = { .tv_sec = 1 };
++	if (this->codec->id != SPA_BLUETOOTH_AUDIO_CODEC_LHDC_V5)
++		return;
++	this->lhdc_telemetry_timer = spa_loop_utils_add_timer(this->loop_utils,
++			lhdc_telemetry_changed, this);
++	if (this->lhdc_telemetry_timer &&
++	    spa_loop_utils_update_timer(this->loop_utils,
++			this->lhdc_telemetry_timer, &period, &period, false) < 0) {
++		spa_loop_utils_destroy_source(this->loop_utils, this->lhdc_telemetry_timer);
++		this->lhdc_telemetry_timer = NULL;
++	}
++}
++
++static void lhdc_telemetry_stop(struct impl *this)
++{
++	if (this->lhdc_telemetry_timer) {
++		spa_loop_utils_destroy_source(this->loop_utils, this->lhdc_telemetry_timer);
++		this->lhdc_telemetry_timer = NULL;
++	}
++	if (this->codec->id == SPA_BLUETOOTH_AUDIO_CODEC_LHDC_V5) {
++		this->lhdc_last_bps = -1;
++		lhdc_telemetry_changed(this, 0);
++	}
++}
++
+ static void update_delay_event(void *data, uint64_t count)
+ {
+ 	struct impl *this = data;
+@@ -1681,6 +1742,7 @@
+ 	}
+ 
+ 	set_latency(this, true);
++	lhdc_telemetry_start(this);
+ 
+ 	return 0;
+ 
+@@ -1808,6 +1870,7 @@
+ 	if (this->codec_data && this->own_codec_data)
+ 		this->codec->deinit(this->codec_data);
+ 	this->codec_data = NULL;
++	lhdc_telemetry_stop(this);
+ }
+ 
+ static int do_stop(struct impl *this)
+diff --git a/spa/plugins/bluez5/a2dp-codec-lhdc.c b/spa/plugins/bluez5/a2dp-codec-lhdc.c
+new file mode 100644
+--- /dev/null
++++ b/spa/plugins/bluez5/a2dp-codec-lhdc.c
+@@ -0,0 +1,969 @@
++/* Spa A2DP LHDC v5 codec */
++/* SPDX-License-Identifier: MIT */
++
++#include <arpa/inet.h>
++#include <errno.h>
++#include <stdint.h>
++#include <stdlib.h>
++#include <string.h>
++#include <time.h>
++
++#include <spa/param/audio/format.h>
++#include <spa/param/props.h>
++#include <spa/pod/parser.h>
++#include <spa/utils/dict.h>
++#include <spa/utils/string.h>
++
++#include <lhdcv5BT.h>
++
++#if !defined(LHDC4LINUX_QUALITY_ABI) || LHDC4LINUX_QUALITY_ABI != 1
++#error "LHDC4Linux requires its matching encoder headers"
++#endif
++
++#include "rtp.h"
++#include "media-codecs.h"
++#include "lhdc4linux-abr.h"
++
++#define LHDCV5_CHANNELS 2
++#define LHDCV5_FRAME_CONFIG (LHDC_V5_FRAME_LEN_5MS | LHDC_V5_VERSION_1)
++#define LHDCV5_LOCAL_MIN_BITRATE LHDC_V5_MIN_BITRATE_64K
++#define LHDCV5_LOCAL_MAX_BITRATE LHDC_V5_MAX_BITRATE_1000K
++#define LHDCV5_BITRATE_CONFIG (LHDCV5_LOCAL_MIN_BITRATE | LHDCV5_LOCAL_MAX_BITRATE)
++#define LHDCV5_FORMAT_CONFIG (LHDC_V5_BIT_FMT_16 | LHDC_V5_BIT_FMT_24)
++#define LHDCV5_MAX_FRAME_COUNT 0x3f
++
++static struct spa_log *log_;
++
++static const struct media_codec_config lhdc_frequencies[] = {
++	{ LHDC_V5_SAMPLING_FREQ_44100, 44100, 3 },
++	{ LHDC_V5_SAMPLING_FREQ_48000, 48000, 2 },
++	{ LHDC_V5_SAMPLING_FREQ_96000, 96000, 1 },
++};
++
++struct lhdc_format_config {
++	uint32_t config;
++	enum spa_audio_format format;
++	uint32_t bits_per_sample;
++	uint32_t sample_size;
++};
++
++static const struct lhdc_format_config lhdc_formats[] = {
++	{ LHDC_V5_BIT_FMT_24, SPA_AUDIO_FORMAT_S24, LHDCBT_SMPL_FMT_S24, 3 },
++	{ LHDC_V5_BIT_FMT_16, SPA_AUDIO_FORMAT_S16, LHDCBT_SMPL_FMT_S16, sizeof(int16_t) },
++};
++
++struct lhdc_bitrate_config {
++	uint32_t config;
++	uint32_t bitrate;
++};
++
++static const struct lhdc_bitrate_config lhdc_min_bitrates[] = {
++	{ LHDC_V5_MIN_BITRATE_64K, 64 },
++	{ LHDC_V5_MIN_BITRATE_160K, 160 },
++	{ LHDC_V5_MIN_BITRATE_256K, 256 },
++	{ LHDC_V5_MIN_BITRATE_400K, 400 },
++};
++
++static const struct lhdc_bitrate_config lhdc_max_bitrates[] = {
++	{ LHDC_V5_MAX_BITRATE_400K, 400 },
++	{ LHDC_V5_MAX_BITRATE_500K, 500 },
++	{ LHDC_V5_MAX_BITRATE_900K, 900 },
++	{ LHDC_V5_MAX_BITRATE_1000K, 1000 },
++};
++
++struct lhdc_quality_config {
++	uint32_t quality;
++	const char *label;
++};
++
++static const struct lhdc_quality_config lhdc_quality_configs[] = {
++	{ LHDC4LINUX_QUALITY_256, "256k" },
++	{ LHDC4LINUX_QUALITY_320, "320k" },
++	{ LHDC4LINUX_QUALITY_400, "400k" },
++	{ LHDC4LINUX_QUALITY_500, "500k" },
++	{ LHDC4LINUX_QUALITY_600, "600k" },
++	{ LHDC4LINUX_QUALITY_700, "700k" },
++	{ LHDC4LINUX_QUALITY_800, "800k" },
++	{ LHDC4LINUX_QUALITY_900, "900k" },
++	{ LHDC4LINUX_QUALITY_1000, "1000k" },
++};
++
++struct props {
++	uint32_t quality;
++	int32_t encoded_bps;
++};
++
++struct lhdc_media_payload {
++#if __BYTE_ORDER == __BIG_ENDIAN
++	uint8_t frame_count:6;
++	uint8_t latency:2;
++#else
++	uint8_t latency:2;
++	uint8_t frame_count:6;
++#endif
++	uint8_t seq_number;
++} __attribute__ ((packed));
++
++struct impl {
++	HANDLE_LHDC_BT lhdc;
++	struct props *telemetry;
++	uint32_t telemetry_frame_samples;
++
++	struct rtp_header *rtp;
++	struct lhdc_media_payload *payload;
++	uint8_t media_seqnum;
++
++	uint32_t block_bytes;
++	uint32_t rate;
++	uint32_t min_bitrate_index;
++	uint32_t max_bitrate_index;
++	uint32_t active_quality;
++	bool adaptive;
++	struct lhdc_abr_state abr;
++	bool abr_probe;
++	uint64_t probe_since;
++	uint64_t probe_sum;
++	size_t probe_min, probe_max;
++	unsigned int probe_count, probe_eagain;
++};
++
++static const struct lhdc_format_config *select_format_config(uint32_t config)
++{
++	size_t i;
++
++	for (i = 0; i < SPA_N_ELEMENTS(lhdc_formats); i++)
++		if (config & lhdc_formats[i].config)
++			return &lhdc_formats[i];
++	return NULL;
++}
++
++static const struct lhdc_format_config *get_format_config(uint32_t config)
++{
++	uint32_t format = config & LHDCV5_FORMAT_CONFIG;
++	size_t i;
++
++	for (i = 0; i < SPA_N_ELEMENTS(lhdc_formats); i++)
++		if (format == lhdc_formats[i].config)
++			return &lhdc_formats[i];
++	return NULL;
++}
++
++static const struct lhdc_bitrate_config *get_bitrate_config(
++		const struct lhdc_bitrate_config configs[], size_t n, uint32_t config)
++{
++	size_t i;
++
++	for (i = 0; i < n; i++)
++		if (config == configs[i].config)
++			return &configs[i];
++	return NULL;
++}
++
++static const struct lhdc_bitrate_config *get_min_bitrate_config(uint32_t config)
++{
++	return get_bitrate_config(lhdc_min_bitrates, SPA_N_ELEMENTS(lhdc_min_bitrates),
++			config & LHDC_V5_MIN_BITRATE_MASK);
++}
++
++static const struct lhdc_bitrate_config *get_max_bitrate_config(uint32_t config)
++{
++	return get_bitrate_config(lhdc_max_bitrates, SPA_N_ELEMENTS(lhdc_max_bitrates),
++			config & LHDC_V5_MAX_BITRATE_MASK);
++}
++
++static const struct lhdc_bitrate_config *find_min_bitrate_config(uint32_t bitrate)
++{
++	size_t i;
++
++	for (i = 0; i < SPA_N_ELEMENTS(lhdc_min_bitrates); i++)
++		if (lhdc_min_bitrates[i].bitrate >= bitrate)
++			return &lhdc_min_bitrates[i];
++	return NULL;
++}
++
++static const struct lhdc_bitrate_config *find_max_bitrate_config(uint32_t bitrate)
++{
++	const struct lhdc_bitrate_config *res = NULL;
++	size_t i;
++
++	for (i = 0; i < SPA_N_ELEMENTS(lhdc_max_bitrates); i++)
++		if (lhdc_max_bitrates[i].bitrate <= bitrate)
++			res = &lhdc_max_bitrates[i];
++	return res;
++}
++
++static int select_bitrate_config(uint32_t peer_config, uint8_t *bitrate_config)
++{
++	const struct lhdc_bitrate_config *peer_min, *peer_max, *local_min, *local_max;
++	const struct lhdc_bitrate_config *min, *max;
++	uint32_t min_bitrate, max_bitrate;
++
++	peer_min = get_min_bitrate_config(peer_config);
++	peer_max = get_max_bitrate_config(peer_config);
++	local_min = get_min_bitrate_config(LHDCV5_LOCAL_MIN_BITRATE);
++	local_max = get_max_bitrate_config(LHDCV5_LOCAL_MAX_BITRATE);
++	if (peer_min == NULL || peer_max == NULL || local_min == NULL || local_max == NULL)
++		return -EINVAL;
++
++	min_bitrate = peer_min->bitrate > local_min->bitrate ? peer_min->bitrate : local_min->bitrate;
++	max_bitrate = peer_max->bitrate < local_max->bitrate ? peer_max->bitrate : local_max->bitrate;
++	if (min_bitrate > max_bitrate)
++		return -ENOTSUP;
++
++	min = find_min_bitrate_config(min_bitrate);
++	max = find_max_bitrate_config(max_bitrate);
++	if (min == NULL || max == NULL || min->bitrate > max->bitrate)
++		return -ENOTSUP;
++
++	*bitrate_config = min->config | max->config;
++	return 0;
++}
++
++static bool get_bitrate_indices(uint32_t config, uint32_t rate,
++		uint32_t *min_bitrate_index, uint32_t *max_bitrate_index)
++{
++	switch (config & LHDC_V5_MIN_BITRATE_MASK) {
++	case LHDC_V5_MIN_BITRATE_64K:
++		*min_bitrate_index = LHDC_QUALITY_LOW0;
++		break;
++	case LHDC_V5_MIN_BITRATE_160K:
++		*min_bitrate_index = LHDC4LINUX_QUALITY_256;
++		break;
++	case LHDC_V5_MIN_BITRATE_256K:
++		*min_bitrate_index = LHDC4LINUX_QUALITY_256;
++		break;
++	case LHDC_V5_MIN_BITRATE_400K:
++		*min_bitrate_index = LHDC4LINUX_QUALITY_400;
++		break;
++	default:
++		return false;
++	}
++
++	switch (config & LHDC_V5_MAX_BITRATE_MASK) {
++	case LHDC_V5_MAX_BITRATE_400K:
++		*max_bitrate_index = LHDC4LINUX_QUALITY_400;
++		break;
++	case LHDC_V5_MAX_BITRATE_500K:
++		*max_bitrate_index = LHDC4LINUX_QUALITY_500;
++		break;
++	case LHDC_V5_MAX_BITRATE_900K:
++		*max_bitrate_index = LHDC4LINUX_QUALITY_900;
++		break;
++	case LHDC_V5_MAX_BITRATE_1000K:
++		*max_bitrate_index = rate == 96000 ? LHDC4LINUX_QUALITY_1000 : LHDC4LINUX_QUALITY_900;
++		break;
++	default:
++		return false;
++	}
++
++	return *min_bitrate_index <= *max_bitrate_index;
++}
++
++static const struct lhdc_quality_config *find_quality_config(uint32_t quality)
++{
++	size_t i;
++
++	for (i = 0; i < SPA_N_ELEMENTS(lhdc_quality_configs); i++)
++		if (lhdc_quality_configs[i].quality == quality)
++			return &lhdc_quality_configs[i];
++	return NULL;
++}
++
++static bool is_fixed_quality(uint32_t quality)
++{
++	return find_quality_config(quality) != NULL;
++}
++
++static uint32_t clamp_quality(uint32_t quality,
++		uint32_t min_bitrate_index, uint32_t max_bitrate_index)
++{
++	if (quality == LHDC_QUALITY_AUTO)
++		return quality;
++	if (quality < min_bitrate_index)
++		return min_bitrate_index;
++	if (!is_fixed_quality(quality) && quality > max_bitrate_index)
++		return max_bitrate_index;
++	return quality;
++}
++
++static uint32_t get_effective_max_bitrate_index(uint32_t max_bitrate_index,
++		uint32_t quality)
++{
++	if (is_fixed_quality(quality) && max_bitrate_index < quality)
++		return quality;
++	return max_bitrate_index;
++}
++
++static int codec_fill_caps(const struct media_codec *codec, uint32_t flags,
++		const struct spa_dict *settings, uint8_t caps[A2DP_MAX_CAPS_SIZE])
++{
++	const a2dp_lhdc_v5_t conf = {
++		.info = codec->vendor,
++		.sampling_freq = LHDC_V5_SAMPLING_FREQ_44100 |
++			LHDC_V5_SAMPLING_FREQ_48000 |
++			LHDC_V5_SAMPLING_FREQ_96000,
++		.bitrate_and_depth = LHDCV5_BITRATE_CONFIG | LHDCV5_FORMAT_CONFIG,
++		.frame_len_and_version = LHDCV5_FRAME_CONFIG,
++		.features = LHDC_V5_FEATURE_LL,
++		.reserved = 0,
++	};
++	memcpy(caps, &conf, sizeof(conf));
++	return sizeof(conf);
++}
++
++static int codec_select_config(const struct media_codec *codec, uint32_t flags,
++		const void *caps, size_t caps_size,
++		const struct media_codec_audio_info *info,
++		const struct spa_dict *settings, uint8_t config[A2DP_MAX_CAPS_SIZE],
++		void **config_data)
++{
++	a2dp_lhdc_v5_t conf;
++	int i;
++	const struct lhdc_format_config *format;
++	uint8_t bitrate_config;
++
++	if (caps_size < sizeof(conf))
++		return -EINVAL;
++
++	memcpy(&conf, caps, sizeof(conf));
++
++	if (codec->vendor.vendor_id != conf.info.vendor_id ||
++	    codec->vendor.codec_id != conf.info.codec_id)
++		return -ENOTSUP;
++
++	i = media_codec_select_config(lhdc_frequencies,
++			SPA_N_ELEMENTS(lhdc_frequencies), conf.sampling_freq,
++			info ? info->rate : A2DP_CODEC_DEFAULT_RATE);
++	if (i < 0)
++		return -ENOTSUP;
++	conf.sampling_freq = lhdc_frequencies[i].config;
++
++	format = select_format_config(conf.bitrate_and_depth);
++	if (format == NULL)
++		return -ENOTSUP;
++
++	if (select_bitrate_config(conf.bitrate_and_depth, &bitrate_config) < 0)
++		return -ENOTSUP;
++
++	if ((conf.frame_len_and_version & LHDCV5_FRAME_CONFIG) != LHDCV5_FRAME_CONFIG)
++		return -ENOTSUP;
++
++	conf.bitrate_and_depth = bitrate_config | format->config;
++	conf.frame_len_and_version = LHDCV5_FRAME_CONFIG;
++	conf.features &= LHDC_V5_FEATURE_LL;
++	conf.reserved = 0;
++
++	memcpy(config, &conf, sizeof(conf));
++	return sizeof(conf);
++}
++
++static int codec_validate_config(const struct media_codec *codec, uint32_t flags,
++		const void *caps, size_t caps_size, struct spa_audio_info *info)
++{
++	const a2dp_lhdc_v5_t *conf = caps;
++	const struct lhdc_format_config *format;
++	uint32_t min_bitrate_index, max_bitrate_index;
++	int rate;
++
++	if (caps == NULL || caps_size < sizeof(*conf))
++		return -EINVAL;
++
++	if (codec->vendor.vendor_id != conf->info.vendor_id ||
++	    codec->vendor.codec_id != conf->info.codec_id)
++		return -EINVAL;
++
++	rate = media_codec_get_config(lhdc_frequencies,
++			SPA_N_ELEMENTS(lhdc_frequencies), conf->sampling_freq);
++	if (rate < 0)
++		return -EINVAL;
++
++	format = get_format_config(conf->bitrate_and_depth);
++	if (format == NULL)
++		return -EINVAL;
++
++	if ((conf->frame_len_and_version & LHDCV5_FRAME_CONFIG) != LHDCV5_FRAME_CONFIG)
++		return -EINVAL;
++
++	if (!get_bitrate_indices(conf->bitrate_and_depth, rate,
++				&min_bitrate_index, &max_bitrate_index))
++		return -EINVAL;
++
++	spa_zero(*info);
++	info->media_type = SPA_MEDIA_TYPE_audio;
++	info->media_subtype = SPA_MEDIA_SUBTYPE_raw;
++	info->info.raw.format = format->format;
++	info->info.raw.rate = rate;
++	info->info.raw.channels = LHDCV5_CHANNELS;
++	info->info.raw.position[0] = SPA_AUDIO_CHANNEL_FL;
++	info->info.raw.position[1] = SPA_AUDIO_CHANNEL_FR;
++	return 0;
++}
++
++static int codec_enum_config(const struct media_codec *codec, uint32_t flags,
++		const void *caps, size_t caps_size, uint32_t id, uint32_t idx,
++		struct spa_pod_builder *b, struct spa_pod **param)
++{
++	struct spa_audio_info info;
++	struct spa_pod_frame f[1];
++	int res;
++
++	if ((res = codec_validate_config(codec, flags, caps, caps_size, &info)) < 0)
++		return res;
++
++	if (idx > 0)
++		return 0;
++
++	spa_pod_builder_push_object(b, &f[0], SPA_TYPE_OBJECT_Format, id);
++	spa_pod_builder_add(b,
++			SPA_FORMAT_mediaType, SPA_POD_Id(info.media_type),
++			SPA_FORMAT_mediaSubtype, SPA_POD_Id(info.media_subtype),
++			SPA_FORMAT_AUDIO_format, SPA_POD_Id(info.info.raw.format),
++			SPA_FORMAT_AUDIO_rate, SPA_POD_Int(info.info.raw.rate),
++			SPA_FORMAT_AUDIO_channels, SPA_POD_Int(info.info.raw.channels),
++			SPA_FORMAT_AUDIO_position, SPA_POD_Array(sizeof(uint32_t),
++				SPA_TYPE_Id, info.info.raw.channels, info.info.raw.position),
++			0);
++	*param = spa_pod_builder_pop(b, &f[0]);
++	return *param == NULL ? -EIO : 1;
++}
++
++static uint32_t string_to_quality(const char *quality)
++{
++	size_t i;
++
++	for (i = 0; i < SPA_N_ELEMENTS(lhdc_quality_configs); i++)
++		if (spa_streq(quality, lhdc_quality_configs[i].label))
++			return lhdc_quality_configs[i].quality;
++	return LHDC_QUALITY_AUTO;
++}
++
++static void *codec_init_props(const struct media_codec *codec, uint32_t flags,
++		const struct spa_dict *settings)
++{
++	struct props *p = calloc(1, sizeof(struct props));
++	const char *str;
++
++	if (p == NULL)
++		return NULL;
++
++	if (settings == NULL || (str = spa_dict_lookup(settings, "bluez5.a2dp.lhdc.quality")) == NULL)
++		str = "auto";
++
++	p->quality = string_to_quality(str);
++	return p;
++}
++
++static void codec_clear_props(void *props)
++{
++	free(props);
++}
++
++/* SPA quality uses our private encoder indices, not LDAC's indices. */
++static int codec_enum_props(void *props, const struct spa_dict *settings,
++		uint32_t id, uint32_t idx, struct spa_pod_builder *b,
++		struct spa_pod **param)
++{
++	struct props *p = props;
++	struct spa_pod_frame f[2];
++	size_t i;
++
++	if (idx != 0)
++		return 0;
++	switch (id) {
++	case SPA_PARAM_PropInfo:
++		spa_pod_builder_push_object(b, &f[0], SPA_TYPE_OBJECT_PropInfo, id);
++		spa_pod_builder_prop(b, SPA_PROP_INFO_id, 0);
++		spa_pod_builder_id(b, SPA_PROP_quality);
++		spa_pod_builder_prop(b, SPA_PROP_INFO_description, 0);
++		spa_pod_builder_string(b, "LHDC4Linux bitrate");
++		spa_pod_builder_prop(b, SPA_PROP_INFO_type, 0);
++		spa_pod_builder_push_choice(b, &f[1], SPA_CHOICE_Enum, 0);
++		spa_pod_builder_int(b, p->quality);
++		spa_pod_builder_int(b, LHDC_QUALITY_AUTO);
++		for (i = 0; i < SPA_N_ELEMENTS(lhdc_quality_configs); i++)
++			spa_pod_builder_int(b, lhdc_quality_configs[i].quality);
++		spa_pod_builder_pop(b, &f[1]);
++		spa_pod_builder_prop(b, SPA_PROP_INFO_labels, 0);
++		spa_pod_builder_push_struct(b, &f[1]);
++		spa_pod_builder_int(b, LHDC_QUALITY_AUTO);
++		spa_pod_builder_string(b, "adaptive");
++		for (i = 0; i < SPA_N_ELEMENTS(lhdc_quality_configs); i++) {
++			spa_pod_builder_int(b, lhdc_quality_configs[i].quality);
++			spa_pod_builder_string(b, lhdc_quality_configs[i].label);
++		}
++		spa_pod_builder_pop(b, &f[1]);
++		*param = spa_pod_builder_pop(b, &f[0]);
++		break;
++	case SPA_PARAM_Props:
++		spa_pod_builder_push_object(b, &f[0], SPA_TYPE_OBJECT_Props, id);
++		spa_pod_builder_prop(b, SPA_PROP_quality, 0);
++		spa_pod_builder_int(b, p->quality);
++		spa_pod_builder_prop(b, SPA_PROP_params, SPA_POD_PROP_FLAG_READONLY);
++		spa_pod_builder_push_struct(b, &f[1]);
++		spa_pod_builder_string(b, "lhdc4linux.encoded-bps");
++		spa_pod_builder_int(b, __atomic_load_n(&p->encoded_bps, __ATOMIC_RELAXED));
++		spa_pod_builder_pop(b, &f[1]);
++		*param = spa_pod_builder_pop(b, &f[0]);
++		break;
++	default:
++		return -ENOENT;
++	}
++	return *param == NULL ? -EIO : 1;
++}
++
++static int codec_set_props(void *props, const struct spa_pod *param)
++{
++	struct props *p = props;
++	int32_t quality = p->quality;
++
++	if (param == NULL)
++		return 0;
++	if (spa_pod_parse_object(param, SPA_TYPE_OBJECT_Props, NULL,
++			SPA_PROP_quality, SPA_POD_OPT_Int(&quality)) < 0)
++		return -EINVAL;
++	if (quality == (int32_t)p->quality)
++		return 0;
++	if (quality < 0 || (quality != LHDC_QUALITY_AUTO && !is_fixed_quality((uint32_t)quality)))
++		return -EINVAL;
++	p->quality = (uint32_t)quality;
++	return 1;
++}
++
++static uint32_t effective_quality(uint32_t quality, uint32_t rate,
++		uint32_t min_bitrate_index, uint32_t max_bitrate_index)
++{
++	if (rate != 96000 && quality == LHDC4LINUX_QUALITY_1000)
++		quality = LHDC4LINUX_QUALITY_900;
++	return clamp_quality(quality, min_bitrate_index, max_bitrate_index);
++}
++
++static uint32_t adaptive_ceiling(uint32_t rate)
++{
++	return rate == 96000 ? LHDC4LINUX_QUALITY_1000 : LHDC4LINUX_QUALITY_900;
++}
++
++static int init_lhdc_handle(HANDLE_LHDC_BT *handle, uint32_t rate,
++		uint32_t bits_per_sample, uint32_t quality, uint32_t mtu, uint32_t interval,
++		uint32_t min_bitrate_index, uint32_t max_bitrate_index,
++		uint32_t *block_samples)
++{
++	HANDLE_LHDC_BT lhdc = NULL;
++	uint32_t effective_max_bitrate_index;
++	int32_t res;
++
++	res = lhdcv5BT_get_handle(LHDC_VERSION_1, &lhdc);
++	if (res != LHDC_FRET_SUCCESS || lhdc == NULL) {
++		spa_log_error(log_, "LHDC v5 get_handle failed: %d", res);
++		return -EIO;
++	}
++
++	res = lhdcv5BT_init_encoder(lhdc, rate, bits_per_sample, quality, mtu,
++			interval, 0);
++	if (res != LHDC_FRET_SUCCESS) {
++		spa_log_error(log_, "LHDC v5 encoder initialization failed: %d", res);
++		goto error;
++	}
++
++	res = lhdcv5BT_set_min_bitrate(lhdc, min_bitrate_index);
++	if (res != LHDC_FRET_SUCCESS) {
++		spa_log_error(log_, "LHDC v5 set min bitrate failed: %d", res);
++		goto error;
++	}
++
++	effective_max_bitrate_index =
++		get_effective_max_bitrate_index(max_bitrate_index, quality);
++	res = lhdcv5BT_set_max_bitrate(lhdc, effective_max_bitrate_index);
++	if (res != LHDC_FRET_SUCCESS) {
++		spa_log_error(log_, "LHDC v5 set max bitrate failed: %d", res);
++		goto error;
++	}
++
++	if (is_fixed_quality(quality)) {
++		res = lhdcv5BT_set_bitrate(lhdc, quality);
++		if (res != LHDC_FRET_SUCCESS) {
++			spa_log_error(log_, "LHDC v5 set bitrate failed: %d", res);
++			goto error;
++		}
++	}
++
++	res = lhdcv5BT_get_block_Size(lhdc, block_samples);
++	if (res != LHDC_FRET_SUCCESS || *block_samples == 0) {
++		spa_log_error(log_, "LHDC v5 get block size failed: %d", res);
++		goto error;
++	}
++
++	*handle = lhdc;
++	return 0;
++
++error:
++	lhdcv5BT_free_handle(lhdc);
++	return -EIO;
++}
++
++static void *codec_init(const struct media_codec *codec, uint32_t flags,
++		void *config, size_t config_len, const struct spa_audio_info *info,
++		void *props, size_t mtu)
++{
++	struct impl *this;
++	struct spa_audio_info config_info;
++	const a2dp_lhdc_v5_t *conf = config;
++	const struct lhdc_format_config *format;
++	const struct props *p = props;
++	const size_t header_size = sizeof(struct rtp_header) + sizeof(struct lhdc_media_payload);
++	uint32_t rate;
++	uint32_t block_samples;
++	uint32_t encoder_mtu;
++	uint32_t interval;
++	uint32_t min_bitrate_index, max_bitrate_index;
++	uint32_t quality = p != NULL ? p->quality : LHDC_QUALITY_AUTO;
++	bool adaptive = quality == LHDC_QUALITY_AUTO;
++	int res;
++
++	if (codec_validate_config(codec, flags, config, config_len, &config_info) < 0) {
++		errno = EINVAL;
++		return NULL;
++	}
++
++	format = get_format_config(conf->bitrate_and_depth);
++	if (format == NULL) {
++		errno = EINVAL;
++		return NULL;
++	}
++
++	if (info->media_type != SPA_MEDIA_TYPE_audio ||
++	    info->media_subtype != SPA_MEDIA_SUBTYPE_raw ||
++	    info->info.raw.format != config_info.info.raw.format ||
++	    info->info.raw.rate != config_info.info.raw.rate ||
++	    info->info.raw.channels != config_info.info.raw.channels) {
++		spa_log_error(log_, "LHDC v5 invalid audio format");
++		errno = EINVAL;
++		return NULL;
++	}
++	if (mtu <= header_size || mtu - header_size > UINT32_MAX) {
++		spa_log_error(log_, "LHDC v5 invalid MTU: %zu", mtu);
++		errno = EINVAL;
++		return NULL;
++	}
++	encoder_mtu = (uint32_t)(mtu - header_size);
++	interval = conf->features & LHDC_V5_FEATURE_LL ?
++		LHDC_ENC_INTERVAL_10MS : LHDC_ENC_INTERVAL_20MS;
++
++	rate = config_info.info.raw.rate;
++	if (!get_bitrate_indices(conf->bitrate_and_depth, rate,
++				&min_bitrate_index, &max_bitrate_index)) {
++		errno = EINVAL;
++		return NULL;
++	}
++	/* Own ABR in the plugin, using the verified fixed-rate encoder API. */
++	if (adaptive)
++		quality = LHDC4LINUX_QUALITY_400;
++	quality = effective_quality(quality, rate, min_bitrate_index, max_bitrate_index);
++
++	this = calloc(1, sizeof(struct impl));
++	if (this == NULL)
++		return NULL;
++
++	res = init_lhdc_handle(&this->lhdc, rate, format->bits_per_sample,
++			quality, encoder_mtu, interval, min_bitrate_index,
++			adaptive ? adaptive_ceiling(rate) : max_bitrate_index, &block_samples);
++	if (res < 0)
++		goto error;
++
++	if (block_samples > UINT32_MAX / LHDCV5_CHANNELS / format->sample_size) {
++		spa_log_error(log_, "LHDC v5 block size overflow");
++		goto error;
++	}
++	this->block_bytes = block_samples * LHDCV5_CHANNELS * format->sample_size;
++	this->rate = rate;
++	this->min_bitrate_index = min_bitrate_index;
++	this->max_bitrate_index = max_bitrate_index;
++	this->telemetry = props;
++	this->telemetry_frame_samples = block_samples;
++	if (this->telemetry)
++		__atomic_store_n(&this->telemetry->encoded_bps, 0, __ATOMIC_RELAXED);
++	this->active_quality = quality;
++	this->adaptive = adaptive;
++	this->abr_probe = getenv("LHDC4LINUX_ABR_PROBE") != NULL &&
++		spa_streq(getenv("LHDC4LINUX_ABR_PROBE"), "1");
++	return this;
++
++error:
++	if (this->lhdc)
++		lhdcv5BT_free_handle(this->lhdc);
++	free(this);
++	errno = EIO;
++	return NULL;
++}
++
++static void codec_deinit(void *data)
++{
++	struct impl *this = data;
++	if (this->telemetry)
++		__atomic_store_n(&this->telemetry->encoded_bps, 0, __ATOMIC_RELAXED);
++	if (this->lhdc)
++		lhdcv5BT_free_handle(this->lhdc);
++	free(this);
++}
++
++/* All bitrate changes run on the media data thread. The encoder updates
++ * its frame layout only when its internal input buffer is empty.
++ */
++static int codec_apply_quality(struct impl *this, uint32_t quality, bool adaptive)
++{
++	uint32_t max_index = adaptive ? adaptive_ceiling(this->rate) :
++		get_effective_max_bitrate_index(this->max_bitrate_index, quality);
++	int32_t res;
++
++	res = lhdcv5BT_set_max_bitrate(this->lhdc, max_index);
++	if (res != LHDC_FRET_SUCCESS) {
++		spa_log_error(log_, "LHDC4Linux live max bitrate failed: %d", res);
++		return -EIO;
++	}
++	res = lhdcv5BT_set_bitrate(this->lhdc, quality);
++	if (res != LHDC_FRET_SUCCESS) {
++		spa_log_error(log_, "LHDC4Linux live bitrate failed: %d", res);
++		return -EIO;
++	}
++	this->active_quality = quality;
++	return 0;
++}
++
++static void codec_reset_window(struct impl *this)
++{
++	this->probe_since = 0;
++	this->probe_count = 0;
++	this->probe_eagain = 0;
++	this->probe_sum = 0;
++}
++
++/* media-sink calls update_props at a packet boundary. */
++static int codec_update_props(void *data, void *props)
++{
++	struct impl *this = data;
++	const struct props *p = props;
++	uint32_t quality;
++	bool adaptive;
++
++	if (p == NULL)
++		return 0;
++	adaptive = p->quality == LHDC_QUALITY_AUTO;
++	if (!adaptive && !is_fixed_quality(p->quality))
++		return -EINVAL;
++	if (adaptive && this->adaptive)
++		return 0;
++	quality = effective_quality(adaptive ? LHDC4LINUX_QUALITY_400 : p->quality,
++			this->rate, this->min_bitrate_index, this->max_bitrate_index);
++	if (quality == this->active_quality && adaptive == this->adaptive)
++		return 0;
++	if (codec_apply_quality(this, quality, adaptive) < 0)
++		return -EIO;
++	this->adaptive = adaptive;
++	spa_zero(this->abr);
++	codec_reset_window(this);
++	if (this->abr_probe)
++		spa_log_warn(log_, "LHDC4Linux mode=%s index=%u",
++				adaptive ? "adaptive" : "fixed", quality);
++	else
++		spa_log_info(log_, "LHDC4Linux mode=%s index=%u",
++				adaptive ? "adaptive" : "fixed", quality);
++	return 0;
++}
++
++/* Pending payload bytes from TX completion feedback, or socket memory
++ * occupancy on the fallback path. Thresholds are experimental on Linux.
++ */
++static int codec_abr_process(void *data, size_t unsent)
++{
++	struct impl *this = data;
++	struct timespec ts;
++	uint64_t now;
++	size_t average;
++	unsigned int old, next, band, retry, grace;
++	struct lhdc_abr_state state;
++
++	if (!this->adaptive && !this->abr_probe)
++		return 0;
++	if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
++		return 0;
++	now = (uint64_t)ts.tv_sec * 1000000000ULL + ts.tv_nsec;
++	/* Pauses must not count as consecutive healthy windows or advance
++	 * retry timers. Retain backoff history for the existing session.
++	 */
++	if (this->probe_count != 0 && now - this->probe_since > 250000000ULL) {
++		codec_reset_window(this);
++		this->abr.streak = 0;
++	}
++	if (this->probe_count == 0) {
++		this->probe_since = now;
++		this->probe_min = this->probe_max = unsent;
++	}
++	if (unsent < this->probe_min)
++		this->probe_min = unsent;
++	if (unsent > this->probe_max)
++		this->probe_max = unsent;
++	this->probe_sum += unsent;
++	this->probe_count++;
++	if (now - this->probe_since < 100000000ULL)
++		return 0;
++
++	average = this->probe_sum / this->probe_count;
++	if (this->abr_probe)
++		spa_log_warn(log_, "LHDC4Linux ABR probe index=%u rate=%u "
++				"unsent_min=%zu unsent_avg=%zu unsent_max=%zu "
++				"samples=%u blocked_callbacks=%u",
++				this->active_quality, this->rate, this->probe_min,
++				average, this->probe_max, this->probe_count, this->probe_eagain);
++	band = lhdc_abr_window_band(this->probe_min, average,
++			this->probe_eagain != 0, this->abr.grace != 0);
++	codec_reset_window(this);
++	if (!this->adaptive)
++		return 0;
++
++	old = this->active_quality;
++	state = this->abr;
++	grace = state.grace;
++	next = lhdc_abr_step(&state, old, adaptive_ceiling(this->rate), band, &retry);
++	if (next != old) {
++		if (codec_apply_quality(this, next, true) < 0)
++			return -EIO;
++		if (this->abr_probe)
++			spa_log_warn(log_, "LHDC4Linux ABR index %u -> %u unsent_avg=%zu band=%u grace=%u retry_ticks=%u",
++					old, next, average, band, grace, retry);
++		else
++			spa_log_info(log_, "LHDC4Linux ABR index %u -> %u unsent_avg=%zu band=%u grace=%u retry_ticks=%u",
++					old, next, average, band, grace, retry);
++	}
++	this->abr = state;
++	return 0;
++}
++
++/* EAGAIN notifications are limited to one every 500 ms by media-sink.
++ * No encoder change occurs in the fixed-rate path.
++ */
++static int codec_probe_blocked(void *data)
++{
++	struct impl *this = data;
++	if (this->adaptive || this->abr_probe)
++		this->probe_eagain++;
++	return 0;
++}
++
++static int codec_get_block_size(void *data)
++{
++	struct impl *this = data;
++	return this->block_bytes;
++}
++
++static int codec_start_encode(void *data,
++		void *dst, size_t dst_size, uint16_t seqnum, uint32_t timestamp)
++{
++	struct impl *this = data;
++	size_t header_size = sizeof(struct rtp_header) + sizeof(struct lhdc_media_payload);
++
++	if (dst_size <= header_size)
++		return -EINVAL;
++
++	this->rtp = dst;
++	this->payload = SPA_PTROFF(dst, sizeof(struct rtp_header), struct lhdc_media_payload);
++	memset(dst, 0, header_size);
++
++	this->rtp->v = 2;
++	this->rtp->pt = 96;
++	this->rtp->sequence_number = htons(seqnum);
++	this->rtp->timestamp = htonl(timestamp);
++	this->rtp->ssrc = htonl(1);
++
++	this->payload->latency = 0;
++	this->payload->frame_count = 0;
++	this->payload->seq_number = this->media_seqnum;
++
++	return header_size;
++}
++
++static int codec_encode(void *data,
++		const void *src, size_t src_size,
++		void *dst, size_t dst_size,
++		size_t *dst_out, int *need_flush)
++{
++	struct impl *this = data;
++	uint32_t written = 0;
++	uint32_t frames = 0;
++	int32_t res;
++
++	*dst_out = 0;
++	*need_flush = NEED_FLUSH_NO;
++
++	if (src == NULL)
++		return 0;
++	if (src_size < this->block_bytes)
++		return 0;
++	if (dst_size > UINT32_MAX)
++		dst_size = UINT32_MAX;
++
++	res = lhdcv5BT_encode(this->lhdc, (void *)src, this->block_bytes,
++			dst, (uint32_t)dst_size, &written, &frames);
++	if (res != LHDC_FRET_SUCCESS) {
++		spa_log_error(log_, "LHDC v5 encode failed: %d", res);
++		return -EIO;
++	}
++
++	if (written == 0)
++		return this->block_bytes;
++	if (written > dst_size)
++		return -EIO;
++	if (frames == 0 || frames > LHDCV5_MAX_FRAME_COUNT)
++		return -EIO;
++
++	this->payload->latency = 0;
++	this->payload->frame_count = frames;
++	this->payload->seq_number = this->media_seqnum++;
++
++	/* Measure encoded payload over the actual PCM frame duration,
++	 * excluding RTP/LHDC transport headers. No I/O on the data thread. */
++	if (this->telemetry)
++		__atomic_store_n(&this->telemetry->encoded_bps,
++			(int32_t)((uint64_t)written * 8 * this->rate /
++			 (frames * this->telemetry_frame_samples)), __ATOMIC_RELAXED);
++	*dst_out = written;
++	*need_flush = NEED_FLUSH_ALL;
++	return this->block_bytes;
++}
++
++static void codec_set_log(struct spa_log *global_log)
++{
++	log_ = global_log;
++	spa_log_topic_init(log_, &codec_plugin_log_topic);
++}
++
++const struct media_codec a2dp_codec_lhdc_v5 = {
++	.id = SPA_BLUETOOTH_AUDIO_CODEC_LHDC_V5,
++	.kind = MEDIA_CODEC_A2DP,
++	.codec_id = A2DP_CODEC_VENDOR,
++	.vendor = { .vendor_id = LHDC_V5_VENDOR_ID,
++		.codec_id = LHDC_V5_CODEC_ID },
++	.name = "lhdc_v5",
++	.description = "LHDC v5",
++	.send_buf_size = 16 * 1024,
++	.fill_caps = codec_fill_caps,
++	.select_config = codec_select_config,
++	.enum_config = codec_enum_config,
++	.validate_config = codec_validate_config,
++	.init_props = codec_init_props,
++	.enum_props = codec_enum_props,
++	.set_props = codec_set_props,
++	.clear_props = codec_clear_props,
++	.init = codec_init,
++	.deinit = codec_deinit,
++	.update_props = codec_update_props,
++	.abr_process = codec_abr_process,
++	.reduce_bitpool = codec_probe_blocked,
++	.get_block_size = codec_get_block_size,
++	.start_encode = codec_start_encode,
++	.encode = codec_encode,
++	.set_log = codec_set_log,
++};
++
++MEDIA_CODEC_EXPORT_DEF(
++	"lhdc",
++	&a2dp_codec_lhdc_v5
++);
+diff --git a/spa/plugins/bluez5/lhdc4linux-abr.h b/spa/plugins/bluez5/lhdc4linux-abr.h
+new file mode 100644
+--- /dev/null
++++ b/spa/plugins/bluez5/lhdc4linux-abr.h
+@@ -0,0 +1,112 @@
++/* SPDX-License-Identifier: MIT */
++#ifndef LHDC4LINUX_ABR_H
++#define LHDC4LINUX_ABR_H
++#include <stdbool.h>
++#include <stdint.h>
++#include <stddef.h>
++
++/* Android test5 policy, with Linux-calibrated queue bands.
++ * Indices 3..9 are 400..1000 kbps. Timers count active 100 ms windows.
++ */
++struct lhdc_abr_state {
++	uint16_t retry[10];
++	uint8_t tier[10];
++	int8_t streak;
++	uint8_t grace;
++	uint8_t recovery_congested;
++};
++
++static inline unsigned int lhdc_abr_queue_band(size_t average, bool blocked)
++{
++	if (blocked || average >= 11500)
++		return 26;
++	if (average >= 10000)
++		return 24;
++	if (average >= 7500)
++		return 20;
++	if (average >= 5000)
++		return 16;
++	if (average > 2000)
++		return 5;
++	return 0;
++}
++
++/* Sustained backlog is stronger evidence than a brief peak. */
++static inline unsigned int lhdc_abr_window_band(size_t minimum,
++		size_t average, bool blocked, bool recovering)
++{
++	unsigned int band = lhdc_abr_queue_band(average, blocked);
++	if (!recovering && band < 20 && minimum >= 2500 && average >= 4000)
++		return 20;
++	return band;
++}
++
++static inline unsigned int lhdc_abr_step(struct lhdc_abr_state *s,
++		unsigned int current, unsigned int ceiling, unsigned int queue,
++		unsigned int *retry_ticks)
++{
++	unsigned int i, steps;
++	*retry_ticks = 0;
++	if (current < 3 || current > ceiling || ceiling > 9)
++		return current;
++	for (i = 4; i <= 9; i++)
++		if (s->retry[i] != 0)
++			s->retry[i]--;
++
++	/* A recovery episode ends only after five consecutive healthy
++	 * windows, not five arbitrary windows. Continued congestion
++	 * can force another reduction without blaming the new rate.
++	 */
++	if (s->grace != 0) {
++		s->streak = 0;
++		if (queue <= 4) {
++			s->grace--;
++			s->recovery_congested = 0;
++			return current;
++		}
++		s->grace = 5;
++		if (queue >= 16) {
++			if (s->recovery_congested < 5)
++				s->recovery_congested++;
++		} else {
++			s->recovery_congested = 0;
++		}
++		if (current == 3 ||
++		    (queue < 26 && s->recovery_congested < 5))
++			return current;
++		s->recovery_congested = 0;
++		return current - 1;
++	}
++	if (queue <= 4) {
++		if (s->streak < 0)
++			s->streak = 0;
++		if (s->streak < 50)
++			s->streak++;
++		if (s->streak == 50 && current < ceiling && s->retry[current + 1] == 0) {
++			s->streak = 0;
++			return current + 1;
++		}
++		return current;
++	}
++	if (queue < 16) {
++		s->streak = 0;
++		return current;
++	}
++	if (queue < 20 && s->streak >= 0) {
++		s->streak = -1;
++		return current;
++	}
++	s->streak = 0;
++	if (current == 3)
++		return current;
++	*retry_ticks = s->tier[current] == 0 ? 600 :
++		s->tier[current] == 1 ? 1200 : 3000;
++	s->retry[current] = *retry_ticks;
++	if (s->tier[current] < 3)
++		s->tier[current]++;
++	steps = queue >= 24 ? 2 : 1;
++	s->recovery_congested = 0;
++	s->grace = 5;
++	return current - 3 < steps ? 3 : current - steps;
++}
++#endif
