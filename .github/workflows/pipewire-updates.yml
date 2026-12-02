@@ -1,0 +1,114 @@
+name: PipeWire update checks
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pipewire-update-check
+  cancel-in-progress: false
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    name: ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: arch
+            image: archlinux:base-devel
+          - target: ubuntu-26.04
+            image: ubuntu:26.04
+          - target: debian-13-backports
+            image: debian:13
+          - target: debian-13
+            image: debian:13
+          - target: ubuntu-24.04
+            image: ubuntu:24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check available PipeWire version
+        id: probe
+        env:
+          TARGET: ${{ matrix.target }}
+          IMAGE: ${{ matrix.image }}
+        shell: bash
+        run: |
+          docker pull "$IMAGE"
+          version=$(docker run --rm -v "$GITHUB_WORKSPACE:/checkout:ro" "$IMAGE" bash /checkout/packaging/ci/probe-pipewire.sh "$TARGET")
+          published=$(jq -er --arg target "$TARGET" '.[$target]' packaging/ci/published-pipewire-versions.json)
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+          if [[ "$version" == "$published" ]]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "$TARGET: $version matches the published package." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "$TARGET: published $published; repository $version." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Check for an already verified rebuild
+        id: verified
+        if: steps.probe.outputs.changed == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/pipewire-verified
+          key: pipewire-verified-${{ matrix.target }}-${{ steps.probe.outputs.version }}-${{ github.sha }}
+      - name: Rebuild and run the existing functional tests
+        id: build
+        if: steps.probe.outputs.changed == 'true' && steps.verified.outputs.cache-hit != 'true'
+        env:
+          TARGET: ${{ matrix.target }}
+          IMAGE: ${{ matrix.image }}
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/lhdc-output"
+          docker run --rm -e LHDC_CI_PIPEWIRE_UPDATE=1 \
+            -v "$GITHUB_WORKSPACE:/checkout:ro" \
+            -v "$RUNNER_TEMP/lhdc-output:/out" \
+            "$IMAGE" bash /checkout/packaging/ci/build.sh "$TARGET"
+      - name: Upload diagnostics
+        if: always() && steps.build.outcome != 'skipped' && steps.build.outcome != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-${{ matrix.target }}
+          path: ${{ runner.temp }}/lhdc-output/logs/
+          if-no-files-found: warn
+      - name: Upload verified candidate package
+        if: success() && steps.build.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: lhdc4linux-${{ matrix.target }}-x86_64
+          path: ${{ runner.temp }}/lhdc-output/packages/
+          if-no-files-found: error
+      - name: Record verified candidate
+        id: record
+        if: success() && steps.build.outcome == 'success'
+        env:
+          TARGET: ${{ matrix.target }}
+          EXPECTED: ${{ steps.probe.outputs.version }}
+        shell: bash
+        run: |
+          manifest="$RUNNER_TEMP/lhdc-output/packages/versions.txt"
+          if [[ "$TARGET" == arch ]]; then
+            actual=$(awk '$1 == "pipewire" {print $2}' "$manifest")
+          else
+            actual=$(awk '$1 ~ /^libspa-0\.2-bluetooth(:[^[:space:]]+)?$/ {print $2}' "$manifest")
+          fi
+          if [[ "$actual" != "$EXPECTED" ]]; then
+            echo "Repository changed during build; not caching $EXPECTED (built $actual)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          mkdir -p "$RUNNER_TEMP/pipewire-verified"
+          cp "$manifest" "$RUNNER_TEMP/pipewire-verified/versions.txt"
+          echo "save=true" >> "$GITHUB_OUTPUT"
+          echo "$TARGET: verified rebuild for $actual; package available in artifacts." >> "$GITHUB_STEP_SUMMARY"
+      - name: Remember verified candidate
+        if: steps.record.outputs.save == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/pipewire-verified
+          key: pipewire-verified-${{ matrix.target }}-${{ steps.probe.outputs.version }}-${{ github.sha }}

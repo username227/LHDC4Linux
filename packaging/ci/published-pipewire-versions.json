@@ -1,0 +1,7 @@
+{
+  "arch": "1:1.6.12-1",
+  "ubuntu-26.04": "1.6.2-1ubuntu1.3",
+  "ubuntu-24.04": "1.0.5-1ubuntu3.3",
+  "debian-13": "1.4.2-1",
+  "debian-13-backports": "1.6.9-2~bpo13+1"
+}

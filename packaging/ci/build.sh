@@ -18,24 +18,7 @@ case "$target" in
     private=/usr/lib/spa-0.2-lhdc4linux
     ;;
   ubuntu-26.04|ubuntu-24.04|debian-13|debian-13-backports)
-    # Explicit signed distro binary AND source repositories; never use an
-    # upstream tarball in lieu of the installed Debian-family source package.
-    rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list
-    if [[ "$target" == ubuntu-* ]]; then
-      if [[ "$target" == ubuntu-26.04 ]]; then suite=resolute; else suite=noble; fi
-      for s in "$suite" "$suite-updates"; do
-        printf 'deb http://archive.ubuntu.com/ubuntu %s main universe\ndeb-src http://archive.ubuntu.com/ubuntu %s main universe\n' "$s" "$s"
-      done >/etc/apt/sources.list
-      printf 'deb http://security.ubuntu.com/ubuntu %s-security main universe\ndeb-src http://security.ubuntu.com/ubuntu %s-security main universe\n' "$suite" "$suite" >>/etc/apt/sources.list
-    else
-      for s in trixie trixie-updates; do
-        printf 'deb http://deb.debian.org/debian %s main\ndeb-src http://deb.debian.org/debian %s main\n' "$s" "$s"
-      done >/etc/apt/sources.list
-      printf 'deb http://deb.debian.org/debian-security trixie-security main\ndeb-src http://deb.debian.org/debian-security trixie-security main\n' >>/etc/apt/sources.list
-      if [[ "$target" == debian-13-backports ]]; then
-        printf 'deb http://deb.debian.org/debian trixie-backports main\ndeb-src http://deb.debian.org/debian trixie-backports main\n' >>/etc/apt/sources.list
-      fi
-    fi
+    bash /checkout/packaging/ci/apt-sources.sh "$target"
     # Prevent package postinst scripts from attempting to start system daemons.
     printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d
     chmod 755 /usr/sbin/policy-rc.d
@@ -73,6 +56,16 @@ if [[ "$target" == arch ]]; then
   # The standalone PKGBUILD uses the release tag. CI builds this exact checkout.
   sed -i 's|git+${url}.git#tag=v${pkgver}|git+file:///tmp/lhdc-ci/repo#commit='"$revision"'|' PKGBUILD
   grep -Fq "git+file:///tmp/lhdc-ci/repo#commit=$revision" PKGBUILD
+  # Try new pins in the disposable CI checkout only for update candidates.
+  if [[ "${LHDC_CI_PIPEWIRE_UPDATE:-0}" == 1 ]]; then
+    installed=$(pacman -Q pipewire | awk '{print $2}')
+    [[ "$installed" =~ ^([0-9]+:)?([0-9]+\.[0-9]+\.[0-9]+)-[0-9]+(\.[0-9]+)?$ ]] || {
+      echo "Unrecognized Arch PipeWire version: $installed" >&2; exit 1;
+    }
+    upstream="${BASH_REMATCH[2]}"
+    sed -i -e "s/^_pwver=.*/_pwver=$upstream/" -e "s/^_pwpkgver=.*/_pwpkgver=$installed/" PKGBUILD
+    echo "Candidate Arch rebuild: $installed (upstream $upstream)"
+  fi
   as_builder makepkg -C --noconfirm --log
   shopt -s nullglob
   packages=(lhdc4linux-[0-9]*-x86_64.pkg.tar.zst)
