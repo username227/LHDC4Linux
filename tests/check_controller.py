@@ -75,14 +75,22 @@ class TestController(unittest.TestCase):
                 m.set_rate("a","660")
             remember.assert_not_called()
 
-    def test_profile_switch_waits_for_profile_and_new_sink(self):
+    def test_profile_switch_verifies_actual_codec_despite_stale_profile(self):
         def card(profile, node_id, codec):
             return {"name":"a", "label":"Headphones", "active_profile":profile,
-                    "profiles":{"a2dp-sink-sbc":{"available":"yes"}},
+                    "profiles":{"a2dp-sink-sbc":{"available":"yes"},
+                                "a2dp-sink-ldac":{"available":"yes"},
+                                "a2dp-sink":{"available":"yes", "description":"High Fidelity Playback (A2DP Sink, codec LHDC v5)"}},
                     "nodes":[{"id":node_id, "info":{"props":{"api.bluez5.codec":codec}}}]}
-        old = card("a2dp-sink-ldac", 42, "ldac")
-        pending = card("a2dp-sink-ldac", 43, "sbc")
-        ready = card("a2dp-sink-sbc", 43, "sbc")
+        # The reported profile alone must not short-circuit the request.
+        old = card("a2dp-sink-sbc", 42, "ldac")
+        pending = card("a2dp-sink-sbc", 43, "lhdc_v5")
+        # Conversely, a confirmed SBC sink must not be rejected merely because
+        # Pulse still reports the old LDAC profile.
+        ready = card("a2dp-sink-ldac", 44, "sbc")
+        self.assertEqual(m.active_profile(old), "a2dp-sink-ldac")
+        self.assertEqual(m.active_profile(pending), "a2dp-sink")
+        self.assertEqual(m.active_profile(ready), "a2dp-sink-sbc")
         with patch.object(m, "discover", side_effect=[[old], [pending], [ready]]), \
                 patch.object(m, "rate_codec", return_value=None), \
                 patch.object(m, "run") as run, \
@@ -91,6 +99,11 @@ class TestController(unittest.TestCase):
             m.set_codec("a", "a2dp-sink-sbc")
             run.assert_called_once_with("pactl", "set-card-profile", "a", "a2dp-sink-sbc")
             restore.assert_called_once_with(ready)
+
+    def test_profile_codec_does_not_confuse_sbc_xq(self):
+        self.assertIsNone(m.profile_codec("a2dp-sink-sbc_xq", {}))
+        self.assertIsNone(m.profile_codec("a2dp-sink", {"description":"High Fidelity Playback (A2DP Sink, codec SBC-XQ)"}))
+        self.assertEqual(m.profile_codec("a2dp-sink", {"description":"High Fidelity Playback (A2DP Sink, codec LDAC)"}), "ldac")
 
     def test_ldac_indices(self):
         self.assertEqual(m.LDAC_RATES, {"adaptive":-1,"330":2,"660":1,"990":0})

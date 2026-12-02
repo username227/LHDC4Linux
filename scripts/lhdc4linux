@@ -140,9 +140,35 @@ def profiles(card):
     return {n: p for n, p in raw.items() if n.startswith("a2dp-sink")
             and str(p.get("available", "unknown")).lower() != "no"}
 
-def active_profile(card):
+def reported_profile(card):
     p = card.get("active_profile")
     return p.get("name") if isinstance(p, dict) else p
+
+def profile_codec(name, profile):
+    # The preferred codec may have the unsuffixed "a2dp-sink" profile.
+    # Resolve only exact, known codec names; SBC-XQ is not ordinary SBC.
+    def normalized(value):
+        return re.sub(r"[-_\s]+", "", value.lower())
+    known = {"sbc": "sbc", "ldac": "ldac", "lhdcv5": "lhdcv5"}
+    if name.startswith("a2dp-sink-"):
+        return known.get(normalized(name[len("a2dp-sink-"):]))
+    if name == "a2dp-sink":
+        match = re.search(r"\bcodec\s+([^,)]+)", str(profile.get("description", "")), re.I)
+        if match:
+            return known.get(normalized(match[1]))
+    return None
+
+def active_profile(card):
+    # PipeWire-Pulse can retain the previous card profile after the actual
+    # Bluetooth transport and sink have switched. The sink's codec is the
+    # authoritative evidence when it uniquely identifies a listed profile.
+    if card.get("nodes"):
+        current = re.sub(r"[-_\s]+", "", codec(card).lower())
+        matches = [name for name, p in profiles(card).items()
+                   if profile_codec(name, p) == current]
+        if len(matches) == 1:
+            return matches[0]
+    return reported_profile(card)
 
 def node(card):
     if not card["nodes"]:
@@ -276,7 +302,17 @@ def set_codec(name, requested):
         if len(matches) != 1:
             raise ControlError("Choose an available profile (see profiles)")
         requested = matches[0]
-    if active_profile(card) == requested and card["nodes"]:
+    expected = profile_codec(requested, available[requested])
+    # Never trust a stale reported profile when the requested codec is known.
+    def confirmed(card):
+        if not card["nodes"]:
+            return False
+        if expected is not None:
+            actual = re.sub(r"[-_\s]+", "", codec(card).lower())
+            return actual == expected and active_profile(card) == requested
+        return active_profile(card) == requested
+
+    if confirmed(card):
         restore_rate(card)
         return
     previous = sink_identity(card) if card["nodes"] else None
@@ -289,16 +325,16 @@ def set_codec(name, requested):
                     remember_rate(name, kind, label)
                     break
     run("pactl", "set-card-profile", name, requested)
-    # BlueZ transport and Pulse profile notifications are asynchronous.
-    # Keep both checks: a new sink alone does not confirm the profile.
+    # Confirm the actual codec on the newly created sink. A cached Pulse
+    # profile is insufficient, as is an unrelated replacement sink.
     deadline = time.monotonic() + 12
     last = (None, None)
     while time.monotonic() < deadline:
         time.sleep(0.2)
         card = choose(discover(), name)
         identity = sink_identity(card) if card["nodes"] else None
-        last = (active_profile(card), identity)
-        if last[0] == requested and identity is not None and identity != previous:
+        last = (reported_profile(card), identity)
+        if identity is not None and identity != previous and confirmed(card):
             restore_rate(card)
             return
     raise ControlError(f"Profile {requested} requested, but Bluetooth sink is not ready "

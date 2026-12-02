@@ -205,7 +205,9 @@ monitor.bluez.properties = {
             if player is not None:
                 stop(player)
             profile = wait_for(codec + " profile", lambda: profile_for(card(), codec))
-            ctl("codec", profile)
+            result = ctl("codec", profile)
+            if "Codec: " + codec not in result.splitlines():
+                raise RuntimeError("Controller did not confirm requested codec: " + result)
             play(codec)
 
         try:
