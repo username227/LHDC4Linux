@@ -73,7 +73,7 @@ if [[ "$target" == arch ]]; then
   # must fail closed pending source compatibility review.
   sed -i -e "s/^_project_commit=.*/_project_commit=$revision/" \
     -e 's|git+${url}.git#commit=|git+file:///tmp/lhdc-ci/repo#commit=|' PKGBUILD
-  as_builder makepkg --noconfirm --log
+  as_builder makepkg -C --noconfirm --log
   shopt -s nullglob
   packages=(lhdc4linux-[0-9]*-x86_64.pkg.tar.zst)
   [[ "${#packages[@]}" == 1 ]]
