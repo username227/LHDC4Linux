@@ -50,32 +50,32 @@ sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP')
 
 prepare() {
   cd "$srcdir/LHDC4Linux"
-  mkdir -p work
-  cp -a "$srcdir/encoder" work/encoder
-  cp -a "$srcdir/pipewire-donor" work/pipewire
-  cp -a "$srcdir/pipewire-stock" work/pipewire-stock
+  mkdir -p build
+  cp -a "$srcdir/encoder" build/encoder
+  cp -a "$srcdir/pipewire-donor" build/pipewire
+  cp -a "$srcdir/pipewire-stock" build/pipewire-stock
 
-  git -C work/encoder apply "$PWD/patches/encoder-fixed-rates.patch"
+  git -C build/encoder apply "$PWD/patches/encoder-fixed-rates.patch"
   local patch
   for patch in fixed-rates live-quality abr-probe adaptive recovery early-congestion; do
-    git -C work/pipewire apply "$PWD/patches/pipewire-$patch.patch"
+    git -C build/pipewire apply "$PWD/patches/pipewire-$patch.patch"
   done
 
   # Development preview uses the upstream release already tested on Arch.
   # Before public release, audit/apply the exact Arch downstream source patches.
-  python scripts/backport-lhdc.py work/pipewire-stock work/pipewire
-  git -C work/pipewire-stock diff --check
+  python scripts/backport-lhdc.py build/pipewire-stock build/pipewire
+  git -C build/pipewire-stock diff --check
 
   # Download locked Rust dependencies during preparation, not compilation.
-  cargo fetch --locked --manifest-path work/encoder/aosp/Cargo.toml
+  cargo fetch --locked --manifest-path build/encoder/aosp/Cargo.toml
 }
 
 build() {
   cd "$srcdir/LHDC4Linux"
-  CARGO_NET_OFFLINE=true make -C work/encoder PREFIX="$PWD/work/stage" install
+  CARGO_NET_OFFLINE=true make -C build/encoder PREFIX="$PWD/build/stage" install
 
-  PKG_CONFIG_PATH="$PWD/work/stage/lib/pkgconfig" \
-    meson setup work/pipewire-stock/build-minimal work/pipewire-stock \
+  PKG_CONFIG_PATH="$PWD/build/stage/lib/pkgconfig" \
+    meson setup build/pipewire-stock/build-minimal build/pipewire-stock \
       --prefix=/usr --libdir=lib --datadir=share \
       --buildtype=plain --wrap-mode=nodownload \
       -Dauto_features=disabled -Dspa-plugins=enabled -Dbluez5=enabled -Ddbus=enabled \
@@ -85,13 +85,17 @@ build() {
       '-Dsession-managers=[]' \
       -Dtests=disabled -Dexamples=disabled -Ddocs=disabled -Dman=disabled
 
-  ninja -C work/pipewire-stock/build-minimal \
+  ninja -C build/pipewire-stock/build-minimal \
     spa/plugins/bluez5/libspa-bluez5.so \
     spa/plugins/bluez5/libspa-codec-bluez5-lhdc.so
 
   meson setup build-package \
     --prefix=/usr --libdir=lib --sysconfdir=/etc \
     --buildtype=plain --wrap-mode=nodownload \
+    -Dstock_source=build/pipewire-stock \
+    -Dbluez_backend=build/pipewire-stock/build-minimal/spa/plugins/bluez5/libspa-bluez5.so \
+    -Dlhdc_plugin=build/pipewire-stock/build-minimal/spa/plugins/bluez5/libspa-codec-bluez5-lhdc.so \
+    -Dencoder_library=build/stage/lib/liblhdc4linux-encoder.so \
     -Dnative_codec_dir=/usr/lib/spa-0.2/bluez5 \
     -Dinstall_overlay=true -Dvirtual_bluetooth=false
   ninja -C build-package
