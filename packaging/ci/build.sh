@@ -78,7 +78,7 @@ if [[ "$target" == arch ]]; then
   packages=(lhdc4linux-[0-9]*-x86_64.pkg.tar.zst)
   [[ "${#packages[@]}" == 1 ]]
   package="$PWD/${packages[0]}"
-  source_tree="$PWD/src/LHDC4Linux/work/pipewire-stock"
+  source_tree="$PWD/src/LHDC4Linux/build/pipewire-stock"
   pacman -Qip "$package" >"$out/logs/package-info.txt"
   pacman -Qlp "$package" >"$out/logs/package-files.txt"
   pacman -U --noconfirm "$package"
