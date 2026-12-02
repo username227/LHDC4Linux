@@ -12,6 +12,7 @@ No replacement audio server, custom kernel, external Bluetooth adapter or
 proprietary Android binary is required.
 
 [Downloads](https://github.com/username227/LHDC4Linux/releases) ·
+[AUR](https://aur.archlinux.org/packages/lhdc4linux) ·
 [Installation guide](docs/installation.md) ·
 [Controller guide](docs/controller.md) ·
 [Report an issue](https://github.com/username227/LHDC4Linux/issues)
@@ -74,14 +75,21 @@ them or install a package intended for a different distribution.
 ## Installation
 
 Download the package for your distribution from
-[GitHub Releases](https://github.com/username227/LHDC4Linux/releases)
-once the first release is published. Until then, verified development
-packages are available in the artifacts of the
-[distribution build workflow](https://github.com/username227/LHDC4Linux/actions/workflows/distribution-build.yml).
+[GitHub Releases](https://github.com/username227/LHDC4Linux/releases), or
+install from the AUR on Arch Linux. The initial public version is
+[v0.1.0](https://github.com/username227/LHDC4Linux/releases/tag/v0.1.0),
+published as a pre-release.
 
 ### Arch Linux
 
-Install the matching binary package:
+Install [lhdc4linux from the AUR](https://aur.archlinux.org/packages/lhdc4linux)
+using your preferred AUR helper:
+
+```bash
+yay -S lhdc4linux
+```
+
+Alternatively, download and install the matching binary package:
 
 ```bash
 sudo pacman -U ./lhdc4linux-*.pkg.tar.zst
