@@ -41,7 +41,7 @@ case "$target" in
     chmod 755 /usr/sbin/policy-rc.d
     apt-get update
     apt-get install -y --no-install-recommends ca-certificates git build-essential \
-      dpkg-dev meson ninja-build patchelf pkg-config python3 python3-dbus python3-gi \
+      dpkg-dev patch meson ninja-build patchelf pkg-config python3 python3-dbus python3-gi \
       dbus dbus-daemon systemd pulseaudio-utils bluez \
       libayatana-appindicator3-1 gir1.2-ayatanaappindicator3-0.1 gir1.2-gtk-3.0
     apt_args=()
@@ -78,7 +78,7 @@ if [[ "$target" == arch ]]; then
   packages=(lhdc4linux-[0-9]*-x86_64.pkg.tar.zst)
   [[ "${#packages[@]}" == 1 ]]
   package="$PWD/${packages[0]}"
-  source_tree="$PWD/src/LHDC4Linux/build/pipewire-stock"
+  source_tree="$PWD/src/pipewire-stock"
   pacman -Qip "$package" >"$out/logs/package-info.txt"
   pacman -Qlp "$package" >"$out/logs/package-files.txt"
   pacman -U --noconfirm "$package"
