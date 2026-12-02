@@ -6,24 +6,24 @@ stock=$(realpath "$2")
 native=$3
 logs=$4
 root=$PWD
-mkdir -p work dist
+mkdir -p build dist
 fetch_pinned() {
   git init -q "$1"
   git -C "$1" fetch --depth=1 "$2" "$3"
   git -C "$1" checkout --detach FETCH_HEAD
   [[ "$(git -C "$1" rev-parse HEAD)" == "$3" ]]
 }
-fetch_pinned work/encoder https://github.com/DBeidachazi/liblhdcv5.git 0df76b08196dc26e460404189279b17a7101af74
-fetch_pinned work/pipewire https://github.com/DBeidachazi/pipewire.git 7bd4a212127088e80570a125414e474fce58611d
-git -C work/encoder apply "$root/patches/encoder-fixed-rates.patch"
+fetch_pinned build/encoder https://github.com/DBeidachazi/liblhdcv5.git 0df76b08196dc26e460404189279b17a7101af74
+fetch_pinned build/pipewire https://github.com/DBeidachazi/pipewire.git 7bd4a212127088e80570a125414e474fce58611d
+git -C build/encoder apply "$root/patches/encoder-fixed-rates.patch"
 for patch in fixed-rates live-quality abr-probe adaptive recovery early-congestion; do
-  git -C work/pipewire apply "$root/patches/pipewire-$patch.patch"
+  git -C build/pipewire apply "$root/patches/pipewire-$patch.patch"
 done
-python3 scripts/backport-lhdc.py "$stock" work/pipewire
-cargo fetch --locked --manifest-path work/encoder/aosp/Cargo.toml
-CARGO_NET_OFFLINE=true make -C work/encoder PREFIX="$root/work/stage" install
+python3 scripts/backport-lhdc.py "$stock" build/pipewire
+cargo fetch --locked --manifest-path build/encoder/aosp/Cargo.toml
+CARGO_NET_OFFLINE=true make -C build/encoder PREFIX="$root/build/stage" install
 multiarch=$(dpkg-architecture -qDEB_HOST_MULTIARCH)
-PKG_CONFIG_PATH="$root/work/stage/lib/pkgconfig" \
+PKG_CONFIG_PATH="$root/build/stage/lib/pkgconfig" \
   meson setup "$stock/build-minimal" "$stock" \
     --prefix=/usr --libdir="lib/$multiarch" --datadir=share \
     --buildtype=plain --wrap-mode=nodownload \
@@ -40,11 +40,11 @@ meson setup build-deb --prefix=/usr --libdir="lib/$multiarch" --sysconfdir=/etc 
   -Dstock_source="$stock" -Dnative_codec_dir="$native" \
   -Dbluez_backend="$stock/build-minimal/spa/plugins/bluez5/libspa-bluez5.so" \
   -Dlhdc_plugin="$stock/build-minimal/spa/plugins/bluez5/libspa-codec-bluez5-lhdc.so" \
-  -Dencoder_library="$root/work/stage/lib/liblhdc4linux-encoder.so" \
+  -Dencoder_library="$root/build/stage/lib/liblhdc4linux-encoder.so" \
   -Dsystemd_user_unit_dir="$(dirname "$unit")" -Dinstall_overlay=true -Dvirtual_bluetooth=false
 ninja -C build-deb
 meson test -C build-deb --print-errorlogs
-stage="$root/work/deb-root"
+stage="$root/build/deb-root"
 DESTDIR="$stage" meson install -C build-deb --no-rebuild
 mkdir -p "$stage/DEBIAN"
 # Match each exact installed binary version, including distro revisions.
