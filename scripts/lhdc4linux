@@ -289,14 +289,20 @@ def set_codec(name, requested):
                     remember_rate(name, kind, label)
                     break
     run("pactl", "set-card-profile", name, requested)
-    for _ in range(15):
+    # BlueZ transport and Pulse profile notifications are asynchronous.
+    # Keep both checks: a new sink alone does not confirm the profile.
+    deadline = time.monotonic() + 12
+    last = (None, None)
+    while time.monotonic() < deadline:
         time.sleep(0.2)
         card = choose(discover(), name)
-        if (active_profile(card) == requested and card["nodes"]
-                and sink_identity(card) != previous):
+        identity = sink_identity(card) if card["nodes"] else None
+        last = (active_profile(card), identity)
+        if last[0] == requested and identity is not None and identity != previous:
             restore_rate(card)
             return
-    raise ControlError("Profile requested, but Bluetooth sink is not ready")
+    raise ControlError(f"Profile {requested} requested, but Bluetooth sink is not ready "
+                       f"(last profile={last[0]}, sink={last[1]})")
 
 def make_default(name):
     card = choose(discover(), name)

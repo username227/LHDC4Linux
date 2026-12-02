@@ -14,9 +14,9 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 CARD = "bluez_card.02_00_00_00_00_02"
 
-def run(*args):
+def run(*args, timeout=10):
     p = subprocess.run(args, text=True, stdout=subprocess.PIPE,
-                       stderr=subprocess.STDOUT, timeout=10)
+                       stderr=subprocess.STDOUT, timeout=timeout)
     if p.returncode:
         raise RuntimeError(f"{args}: {p.stdout}")
     return p.stdout.strip()
@@ -126,7 +126,7 @@ monitor.bluez.properties = {
 
         def ctl(*cmd):
             return run(sys.executable, str(ROOT / "scripts/lhdc4linux"),
-                       "--device", CARD, *cmd)
+                       "--device", CARD, *cmd, timeout=30)
 
         def metrics(codec):
             try:

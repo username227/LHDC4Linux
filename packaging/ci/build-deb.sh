@@ -15,7 +15,13 @@ fetch_pinned() {
 }
 fetch_pinned build/encoder https://github.com/DBeidachazi/liblhdcv5.git 0df76b08196dc26e460404189279b17a7101af74
 patch -d build/encoder -Np1 --fuzz=0 -i "$root/patches/encoder-fixed-rates.patch"
-patch -d "$stock" -Np1 --fuzz=0 -i "$root/patches/pipewire-lhdc.patch"
+abi=$(awk '$1 == "#define" && $2 == "SPA_VERSION_BLUEZ5_CODEC_MEDIA" {print $3}' "$stock/spa/plugins/bluez5/media-codecs.h")
+case "$abi" in
+  16) pw_patch=pipewire-lhdc.patch;;
+  12) pw_patch=pipewire-lhdc-abi12.patch;;
+  *) echo "Unsupported native codec ABI: $abi" >&2; exit 1;;
+esac
+patch -d "$stock" -Np1 --fuzz=0 -i "$root/patches/$pw_patch"
 cargo fetch --locked --manifest-path build/encoder/aosp/Cargo.toml
 CARGO_NET_OFFLINE=true make -C build/encoder PREFIX="$root/build/stage" install
 multiarch=$(dpkg-architecture -qDEB_HOST_MULTIARCH)

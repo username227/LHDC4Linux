@@ -75,6 +75,23 @@ class TestController(unittest.TestCase):
                 m.set_rate("a","660")
             remember.assert_not_called()
 
+    def test_profile_switch_waits_for_profile_and_new_sink(self):
+        def card(profile, node_id, codec):
+            return {"name":"a", "label":"Headphones", "active_profile":profile,
+                    "profiles":{"a2dp-sink-sbc":{"available":"yes"}},
+                    "nodes":[{"id":node_id, "info":{"props":{"api.bluez5.codec":codec}}}]}
+        old = card("a2dp-sink-ldac", 42, "ldac")
+        pending = card("a2dp-sink-ldac", 43, "sbc")
+        ready = card("a2dp-sink-sbc", 43, "sbc")
+        with patch.object(m, "discover", side_effect=[[old], [pending], [ready]]), \
+                patch.object(m, "rate_codec", return_value=None), \
+                patch.object(m, "run") as run, \
+                patch.object(m.time, "sleep"), \
+                patch.object(m, "restore_rate") as restore:
+            m.set_codec("a", "a2dp-sink-sbc")
+            run.assert_called_once_with("pactl", "set-card-profile", "a", "a2dp-sink-sbc")
+            restore.assert_called_once_with(ready)
+
     def test_ldac_indices(self):
         self.assertEqual(m.LDAC_RATES, {"adaptive":-1,"330":2,"660":1,"990":0})
 

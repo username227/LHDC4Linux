@@ -130,7 +130,13 @@ static struct stream start(const struct media_codec *c, unsigned rate,
 		peer.bitrate_and_depth |= depth == 16 ? LHDC_V5_BIT_FMT_16 : LHDC_V5_BIT_FMT_24;
 		memcpy(caps, &peer, sizeof(peer));
 	}
+#if SPA_VERSION_BLUEZ5_CODEC_MEDIA == 12
+	n = c->select_config(c, 0, caps, n, &request, NULL, config);
+#elif SPA_VERSION_BLUEZ5_CODEC_MEDIA == 16
 	n = c->select_config(c, 0, caps, n, &request, NULL, config, NULL);
+#else
+#error Unsupported native codec ABI
+#endif
 	CHECK(n > 0 && (size_t)n <= sizeof(config));
 	if (c->validate_config) {
 		CHECK(c->validate_config(c, 0, config, n, &info) >= 0);
@@ -154,8 +160,19 @@ static struct stream start(const struct media_codec *c, unsigned rate,
 		SPA_PROP_INFO_description, SPA_POD_String(&description)) >= 0);
 	CHECK(description && strcmp(description, lhdc ? "LHDC4Linux bitrate" : "LDAC quality") == 0);
 	select_quality(&s, quality);
+	errno = 0;
 	s.data = c->init(c, 0, config, n, &info, s.props, MTU);
-	CHECK(s.data);
+	if (!s.data) {
+		int err = errno;
+		fprintf(stderr, "Codec initialization failed: %s %u Hz %u-bit quality=%d format=%u errno=%d (%s)\\n",
+			c->name, rate, depth, quality, (unsigned)info.info.raw.format,
+			err, strerror(err));
+		fprintf(stderr, "Negotiated configuration:");
+		for (int i = 0; i < n; i++)
+			fprintf(stderr, " %02x", config[i]);
+		fputc('\\n', stderr);
+		exit(1);
+	}
 	return s;
 }
 

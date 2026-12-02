@@ -88,3 +88,16 @@ its logs. See [development CI](../packaging/ci/README.md) for target details.
 Physical RF congestion, Bluetooth controller behavior, device-specific
 negotiation and audible playback still require hardware testing. Do not label
 a distribution hardware-verified solely on CI results.
+
+## Older PipeWire compatibility
+
+Development CI includes an initial source-specific ABI-12 port for Debian 13
+(PipeWire 1.4.2). It uses the distro's original ABI-12 headers and native
+plugins, with a separate consolidated patch adapting the codec callback
+signature and main-loop telemetry lifecycle. Both ABI-12 and ABI-16 builds
+must pass the same five tests and package removal checks. This port remains
+experimental until CI passes; do not advertise support before then.
+
+Ubuntu 24.04 uses PipeWire 1.0.5 (ABI 7) and WirePlumber 0.4.17. Its codec
+callbacks, telemetry integration and WirePlumber configuration need a
+separate port. The compatibility gate intentionally continues to reject it.
