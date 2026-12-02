@@ -13,7 +13,7 @@ case "$target" in
     pacman -S --noconfirm --needed base-devel git rust meson ninja patchelf pkgconf \
       pipewire pipewire-audio libpipewire pipewire-pulse wireplumber bluez bluez-libs \
       dbus glib2 glibc libusb libgcc python libpulse python-gobject python-dbus gtk3 \
-      libayatana-appindicator alsa-lib libdrm ncurses sbc liblc3 gettext systemd
+      libayatana-appindicator alsa-lib libdrm ncurses sbc liblc3 gettext glib2-devel systemd
     native=/usr/lib/spa-0.2/bluez5
     private=/usr/lib/spa-0.2-lhdc4linux
     ;;
@@ -57,10 +57,12 @@ esac
 
 # Keep the source checkout immutable, and build and test as a regular user.
 useradd -m -s /bin/bash builder
-git -c safe.directory=/checkout clone --no-hardlinks /checkout "$base/repo"
-revision=$(git -C "$base/repo" rev-parse HEAD)
+# Copy the trusted, read-only CI checkout before invoking Git as builder.
+mkdir "$base/repo"
+cp -a /checkout/. "$base/repo/"
 chown -R builder:builder "$base"
 as_builder() { runuser -u builder -- "$@"; }
+revision=$(as_builder git -C "$base/repo" rev-parse HEAD)
 hash_native() { find "$native" -type f -name '*.so' -print0 | sort -z | xargs -0 sha256sum; }
 hash_native >"$out/logs/native-before.sha256"
 test -s "$out/logs/native-before.sha256"

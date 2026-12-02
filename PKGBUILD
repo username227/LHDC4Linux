@@ -24,7 +24,7 @@ depends=(
 )
 makedepends=(
   'git' 'rust' 'meson' 'ninja' 'patchelf' 'pkgconf'
-  'alsa-lib' 'libdrm' 'ncurses' 'sbc' 'liblc3' 'gettext'
+  'alsa-lib' 'libdrm' 'ncurses' 'sbc' 'liblc3' 'gettext' 'glib2-devel'
 )
 optdepends=(
   'gnome-shell-extension-appindicator: System tray support for GNOME Shell (enable the extension)'
