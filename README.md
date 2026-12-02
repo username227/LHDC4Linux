@@ -92,3 +92,13 @@ for the Linux source port.
 ## Cross-distribution testing
 
 See [distribution validation](docs/distribution-testing.md) for the hardware-independent binary integration gate and remaining release tests.
+
+## Known restart issue (under investigation)
+
+On the initial Arch test system, restarting WirePlumber while the headphones
+are connected can leave only the low-quality HFP/mSBC headset profile. BlueZ
+registers all local codec endpoints but the remote A2DP endpoints are absent.
+Disconnecting and reconnecting the headphones restores A2DP and the codec
+list. This appears to be an upstream reconnection issue; a stock-backend
+control test is still pending. LHDC4Linux does not automatically disconnect
+or reconnect devices to work around it.

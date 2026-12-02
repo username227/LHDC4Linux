@@ -47,3 +47,18 @@ test('controller', py,
 test('binary-codec-integration', py,
   args: [files('tests/run_binary_codecs.py'), binary, plugin, native],
   suite: 'integration', timeout: 240)
+
+# Opt in until the fixture is validated on each supported distribution.
+if get_option('virtual_bluetooth')
+  backend = get_option('bluez_backend')
+  if not fs.is_absolute(backend)
+    backend = root / backend
+  endif
+  if not fs.is_file(backend)
+    error('Required virtual-test backend not found: ' + backend)
+  endif
+  test('virtual-bluetooth-integration', py,
+    args: [files('tests/check_virtual_bluetooth.py'),
+           '--backend', backend, '--plugin', plugin, '--native', native],
+    suite: 'virtual-bluetooth', timeout: 240, is_parallel: false)
+endif

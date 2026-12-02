@@ -39,15 +39,49 @@ ABI. Existing controller and ABR state-machine tests are included.
 A pass is **binary codec compatibility**, not a claim that BlueZ or
 WirePlumber has successfully switched profiles on a real or virtual peer.
 
+## Experimental virtual Bluetooth integration
+
+```sh
+meson configure build-tests -Dvirtual_bluetooth=true
+meson test -C build-tests --suite virtual-bluetooth --print-errorlogs 2>&1 | tee /tmp/lhdc-virtual-tests.log
+```
+
+Requires the installed PipeWire, pipewire-pulse, WirePlumber (0.5 configuration
+syntax), PulseAudio utilities, dbus-run-session, busctl, Python D-Bus bindings
+and PyGObject. Uses a new private D-Bus bus and temporary runtime, home and state
+directories. The actual distro audio daemons load the two private SPA libraries
+and stock native codecs. A synthetic BlueZ service advertises three A2DP
+endpoints, responds to codec configuration, and supplies a Unix seqpacket
+transport. The test checks real audio packets at multiple rates, codec profile
+changes via the CLI, saved-rate restoration on codec switches, and live telemetry.
+
+The fixture derives peer capabilities from the local codecs and restricts them
+to 48 kHz. It does not emulate Bluetooth HCI/AVDTP, real BlueZ internals, RF
+congestion, headset interoperability, or tray restart/reconnect behavior.
+The Unix transport's TIOCOUTQ semantics differ from Bluetooth socket feedback.
+The virtual test checks entering adaptive mode at its starting rate and
+returning to fixed quality; it does not assert automatic upward/downward
+adaptation on the synthetic socket. The required binary integration and ABR
+tests exercise those transitions using controlled queue feedback.
+
+The virtual suite remains optional/experimental, including in distribution CI,
+until independently validated and demonstrated reliable. A failed fixture
+must not be reported as a codec regression without investigating its logs.
+
 ## Additional release gates (not implemented yet)
 
 - Build and install each distribution-specific package against its precise
   installed PipeWire version and confirm the three private libraries resolve
   without build-directory RPATHs or replaced native libraries.
-- Run isolated D-Bus, PipeWire, WirePlumber and a virtual A2DP peer advertising
-  LHDC, LDAC and SBC, including an emulated MediaTransport socket. Verify
-  profiles via pactl, actual packets across profile and quality changes,
-  automatic preference restoration and the telemetry property through pw-cli.
+- Continue validating the optional virtual-peer fixture; add device-loss and
+  tray restoration coverage when practical. Do not block packaging on an
+  unvalidated fixture. Require the four established Meson tests in release CI.
+- Add a shared top-level Meson install target with DESTDIR, configurable native
+  SPA paths and isolated private library paths; install controller, desktop and
+  autostart entries, service integration, license files and documentation.
+  Remove build-directory RUNPATHs, validate the exact ABI/version dependency,
+  and keep distribution package functions limited to the shared install target.
+  Neither Meson nor the package build may restart live user services.
 - Test upgrades and uninstall/rollback in disposable distribution images.
 
 Physical RF congestion, Bluetooth controller behavior, device-specific
