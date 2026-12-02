@@ -214,7 +214,7 @@ diff --git a/spa/plugins/bluez5/a2dp-codec-lhdc.c b/spa/plugins/bluez5/a2dp-code
 new file mode 100644
 --- /dev/null
 +++ b/spa/plugins/bluez5/a2dp-codec-lhdc.c
-@@ -0,0 +1,970 @@
+@@ -0,0 +1,983 @@
 +/* Spa A2DP LHDC v5 codec */
 +/* SPDX-License-Identifier: MIT */
 +
@@ -576,6 +576,19 @@ new file mode 100644
 +	return sizeof(conf);
 +}
 +
++/* PipeWire 1.0.5 predates the exact configuration lookup helper. */
++static int lhdc_get_config(const struct media_codec_config configs[], size_t n,
++		uint32_t conf)
++{
++	size_t i;
++
++	for (i = 0; i < n; ++i)
++		if (configs[i].config == conf)
++			return configs[i].value;
++
++	return -EINVAL;
++}
++
 +static int codec_validate_config(const struct media_codec *codec, uint32_t flags,
 +		const void *caps, size_t caps_size, struct spa_audio_info *info)
 +{
@@ -591,7 +604,7 @@ new file mode 100644
 +	    codec->vendor.codec_id != conf->info.codec_id)
 +		return -EINVAL;
 +
-+	rate = media_codec_get_config(lhdc_frequencies,
++	rate = lhdc_get_config(lhdc_frequencies,
 +			SPA_N_ELEMENTS(lhdc_frequencies), conf->sampling_freq);
 +	if (rate < 0)
 +		return -EINVAL;
