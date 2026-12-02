@@ -43,7 +43,7 @@ WirePlumber has successfully switched profiles on a real or virtual peer.
 
 ```sh
 meson configure build-tests -Dvirtual_bluetooth=true
-meson test -C build-tests --suite virtual-bluetooth --print-errorlogs 2>&1 | tee /tmp/lhdc-virtual-tests.log
+meson test -C build-tests --suite virtual-bluetooth --verbose 2>&1 | tee /tmp/lhdc-virtual-tests.log
 ```
 
 Requires the installed PipeWire, pipewire-pulse, WirePlumber (0.5 configuration
@@ -64,11 +64,12 @@ returning to fixed quality; it does not assert automatic upward/downward
 adaptation on the synthetic socket. The required binary integration and ABR
 tests exercise those transitions using controlled queue feedback.
 
-The virtual suite remains optional/experimental, including in distribution CI,
+The virtual suite is internal development/CI only, not part of package builds.
+It remains optional/experimental, including in distribution CI,
 until independently validated and demonstrated reliable. A failed fixture
 must not be reported as a codec regression without investigating its logs.
 
-## Additional release gates (not implemented yet)
+## Additional release gates (pending validation)
 
 - Build and install each distribution-specific package against its precise
   installed PipeWire version and confirm the three private libraries resolve
@@ -76,11 +77,9 @@ must not be reported as a codec regression without investigating its logs.
 - Continue validating the optional virtual-peer fixture; add device-loss and
   tray restoration coverage when practical. Do not block packaging on an
   unvalidated fixture. Require the four established Meson tests in release CI.
-- Add a shared top-level Meson install target with DESTDIR, configurable native
-  SPA paths and isolated private library paths; install controller, desktop and
-  autostart entries, service integration, license files and documentation.
-  Remove build-directory RUNPATHs, validate the exact ABI/version dependency,
-  and keep distribution package functions limited to the shared install target.
+- Validate the shared Meson installation target (see [installation](installation.md)),
+  audit upstream and transitive dependency license notices, and enforce the exact
+  distribution PipeWire package version in each package's dependency metadata.
   Neither Meson nor the package build may restart live user services.
 - Test upgrades and uninstall/rollback in disposable distribution images.
 

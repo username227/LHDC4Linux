@@ -4,3 +4,5 @@ option('encoder_library', type: 'string', value: 'work/stage/lib/liblhdc4linux-e
 option('native_codec_dir', type: 'string', value: '/usr/lib/spa-0.2/bluez5', description: 'Unmodified distribution codec plugin directory')
 option('virtual_bluetooth', type: 'boolean', value: false, description: 'Enable isolated experimental virtual A2DP integration test')
 option('bluez_backend', type: 'string', value: 'work/pipewire-stock/build-minimal/spa/plugins/bluez5/libspa-bluez5.so', description: 'Actual patched BlueZ SPA backend')
+option('install_overlay', type: 'boolean', value: false, description: 'Enable common staged installation of the private runtime overlay')
+option('systemd_user_unit_dir', type: 'string', value: '/usr/lib/systemd/user', description: 'Distribution systemd user unit directory')

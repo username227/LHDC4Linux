@@ -2,3 +2,6 @@
 __pycache__/
 
 /build-tests/
+
+/build-package/
+/stage-package/

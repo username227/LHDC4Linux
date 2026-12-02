@@ -1,0 +1,2 @@
+[Service]
+Environment="SPA_PLUGIN_DIR=@PRIVATE_SPA_DIR@:@NATIVE_SPA_DIR@"

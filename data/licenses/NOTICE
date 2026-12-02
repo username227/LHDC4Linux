@@ -1,0 +1,11 @@
+LHDC4Linux project scripts and documentation: GPL-3.0-or-later.
+PipeWire BlueZ SPA backend and LHDC codec: MIT; see PipeWire-MIT
+and copyright notices in the corresponding source.
+LHDC V5 encoder: Copyright (C) 2025 The Android Open Source Project.
+Licensed under the Apache License, Version 2.0.
+The Linux encoder wrapper is based on DBeidachazi/liblhdcv5; the
+codec is based on DBeidachazi/pipewire. Both contain LHDC4Linux
+modifications. See the project README for exact upstream revisions.
+
+A full distribution license audit (including statically linked Rust
+dependencies and upstream copyright notices) is required before release.

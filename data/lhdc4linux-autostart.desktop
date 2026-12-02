@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=LHDC4Linux
+Comment=Restore saved Bluetooth codec quality and show the tray controller
+Exec=lhdc4linux tray
+Icon=audio-headphones
+Terminal=false
+X-GNOME-Autostart-enabled=true

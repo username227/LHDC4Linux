@@ -14,6 +14,7 @@ git -C work/pipewire-stock diff --check
 make -C work/encoder PREFIX="$PWD/work/stage" install
 PKG_CONFIG_PATH="$PWD/work/stage/lib/pkgconfig" \
     meson setup work/pipewire-stock/build-minimal work/pipewire-stock \
+    --prefix=/usr --libdir="${PIPEWIRE_LIBDIR:-lib}" --datadir=share \
     -Dauto_features=disabled -Dspa-plugins=enabled -Dbluez5=enabled -Ddbus=enabled \
     -Dbluez5-backend-hsp-native=enabled -Dbluez5-backend-hfp-native=enabled \
     -Dbluez5-backend-ofono=enabled -Dbluez5-backend-native-mm=disabled \

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Standalone test harness; never rebuild or replace the distro's native codecs.
+# Tests and staged installation; never replace the distro's native codecs.
 project('LHDC4Linux-tests', 'c', version: '0.1.0',
   meson_version: '>=0.60.0', default_options: ['c_std=gnu11', 'warning_level=2'])
 
@@ -48,17 +48,66 @@ test('binary-codec-integration', py,
   args: [files('tests/run_binary_codecs.py'), binary, plugin, native],
   suite: 'integration', timeout: 240)
 
-# Opt in until the fixture is validated on each supported distribution.
-if get_option('virtual_bluetooth')
+# Resolve the backend only for features that require it.
+if get_option('virtual_bluetooth') or get_option('install_overlay')
   backend = get_option('bluez_backend')
   if not fs.is_absolute(backend)
     backend = root / backend
   endif
   if not fs.is_file(backend)
-    error('Required virtual-test backend not found: ' + backend)
+    error('Required patched backend not found: ' + backend)
   endif
+endif
+
+# Opt in until the fixture is validated on each supported distribution.
+if get_option('virtual_bluetooth')
   test('virtual-bluetooth-integration', py,
     args: [files('tests/check_virtual_bluetooth.py'),
            '--backend', backend, '--plugin', plugin, '--native', native],
     suite: 'virtual-bluetooth', timeout: 240, is_parallel: false)
+endif
+
+# Explicitly opt in for packaging, not for ordinary development test builds.
+if get_option('install_overlay')
+  patchelf = find_program('patchelf')
+  prefix = get_option('prefix')
+  private_spa = prefix / get_option('libdir') / 'spa-0.2-lhdc4linux'
+  native_spa = fs.parent(native)
+  if private_spa == native_spa
+    error('Private SPA directory must not be the native SPA directory')
+  endif
+  # Copy and relocate the three libraries in the build directory. Never
+  # mutate the source artifacts or the distribution's installed libraries.
+  custom_target('package-overlay-libraries',
+    input: [backend, plugin, encoder],
+    output: ['libspa-bluez5.so', 'libspa-codec-bluez5-lhdc.so',
+             'liblhdc4linux-encoder.so'],
+    command: [py, files('scripts/prepare-install-libs.py'), patchelf,
+              '@INPUT0@', '@INPUT1@', '@INPUT2@',
+              '@OUTPUT0@', '@OUTPUT1@', '@OUTPUT2@'],
+    build_by_default: true, install: true,
+    install_dir: [private_spa / 'bluez5', private_spa / 'bluez5', private_spa],
+    install_mode: 'rwxr-xr-x')
+
+  install_data('scripts/lhdc4linux', install_dir: get_option('bindir'),
+               install_mode: 'rwxr-xr-x')
+  install_data('data/lhdc4linux.desktop',
+               install_dir: get_option('datadir') / 'applications')
+  install_data('data/lhdc4linux-autostart.desktop',
+               rename: 'lhdc4linux.desktop',
+               install_dir: get_option('sysconfdir') / 'xdg/autostart')
+  conf = configuration_data()
+  conf.set('PRIVATE_SPA_DIR', private_spa)
+  conf.set('NATIVE_SPA_DIR', native_spa)
+  configure_file(input: 'data/wireplumber-lhdc4linux.conf.in',
+    output: '50-lhdc4linux.conf', configuration: conf,
+    install_dir: get_option('systemd_user_unit_dir') / 'wireplumber.service.d')
+  licenses = get_option('datadir') / 'licenses/lhdc4linux'
+  install_data('LICENSE', rename: 'GPL-3.0', install_dir: licenses)
+  install_data(stock / 'COPYING', rename: 'PipeWire-MIT', install_dir: licenses)
+  install_data('data/licenses/Apache-2.0.txt', 'data/licenses/NOTICE',
+               install_dir: licenses)
+  install_data('README.md', 'docs/controller.md', 'docs/adaptive.md',
+               'docs/distribution-testing.md', 'docs/installation.md',
+               install_dir: get_option('datadir') / 'doc/lhdc4linux')
 endif
