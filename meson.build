@@ -63,7 +63,8 @@ endif
 if get_option('virtual_bluetooth')
   test('virtual-bluetooth-integration', py,
     args: [files('tests/check_virtual_bluetooth.py'),
-           '--backend', backend, '--plugin', plugin, '--native', native],
+           '--backend', backend, '--plugin', plugin, '--encoder', encoder,
+           '--native', native],
     suite: 'virtual-bluetooth', timeout: 240, is_parallel: false)
 endif
 
