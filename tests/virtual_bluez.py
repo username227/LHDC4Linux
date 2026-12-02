@@ -250,7 +250,8 @@ class World(dbus.service.Object):
         if not found:
             return  # A non-A2DP application.
         if set(found) != set(CODECS):
-            fail("missing local source codecs: " + repr(sorted(found)))
+            fail("missing local source codecs: " + repr(sorted(set(CODECS) - set(found)))
+                 + "; found: " + repr(sorted(found)))
             return
         self.sender = sender
         print('Local endpoints:', {k: x[0] for k, x in found.items()}, flush=True)
