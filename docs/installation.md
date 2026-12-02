@@ -5,11 +5,9 @@ Use the exact stable distribution PipeWire source including its patches. The
 backend must be configured with the distribution's prefix and data directory
 (usually /usr and share), so the native bluez-hardware.conf can be found.
 
-On Arch, with a matching minimal development build, first collect the encoder
-licenses from the prepared source (adjust the paths to your source layout):
+On Arch, with a matching minimal development build:
 
 ```sh
-python3 scripts/collect-encoder-licenses.py work/encoder build/stage/share/licenses/lhdc4linux/encoder
 meson setup build-package --prefix=/usr --libdir=lib --sysconfdir=/etc \
     -Dinstall_overlay=true -Dvirtual_bluetooth=false
 meson test -C build-package --print-errorlogs

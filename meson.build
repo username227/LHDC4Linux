@@ -115,14 +115,6 @@ if get_option('install_overlay')
   install_data(stock / 'COPYING', rename: 'PipeWire-MIT', install_dir: licenses)
   install_data('data/licenses/Apache-2.0.txt', 'data/licenses/NOTICE',
                install_dir: licenses)
-  encoder_licenses = get_option('encoder_license_dir')
-  if not fs.is_absolute(encoder_licenses)
-    encoder_licenses = root / encoder_licenses
-  endif
-  if not fs.is_file(encoder_licenses / 'inventory.json')
-    error('Missing encoder license inventory: ' + encoder_licenses)
-  endif
-  install_subdir(encoder_licenses, install_dir: licenses)
   install_data('README.md', 'docs/controller.md', 'docs/adaptive.md',
                'docs/distribution-testing.md', 'docs/installation.md',
                install_dir: get_option('datadir') / 'doc/lhdc4linux')

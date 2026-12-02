@@ -6,4 +6,3 @@ option('virtual_bluetooth', type: 'boolean', value: false, description: 'Enable 
 option('bluez_backend', type: 'string', value: 'work/pipewire-stock/build-minimal/spa/plugins/bluez5/libspa-bluez5.so', description: 'Actual patched BlueZ SPA backend')
 option('install_overlay', type: 'boolean', value: false, description: 'Enable common staged installation of the private runtime overlay')
 option('systemd_user_unit_dir', type: 'string', value: '/usr/lib/systemd/user', description: 'Distribution systemd user unit directory')
-option('encoder_license_dir', type: 'string', value: 'build/stage/share/licenses/lhdc4linux/encoder', description: 'Collected encoder and Rust dependency license notices')

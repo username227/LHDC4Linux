@@ -52,7 +52,6 @@ prepare() {
 build() {
   cd "$srcdir/LHDC4Linux"
   CARGO_NET_OFFLINE=true make -C "$srcdir/encoder" PREFIX="$PWD/build/stage" install
-  python scripts/collect-encoder-licenses.py "$srcdir/encoder" "$PWD/build/stage/share/licenses/lhdc4linux/encoder"
 
   PKG_CONFIG_PATH="$PWD/build/stage/lib/pkgconfig" \
     meson setup build/pipewire "$srcdir/pipewire-stock" \

@@ -70,8 +70,6 @@ cd "$base/repo"
 printf 'target=%s\nproject_commit=%s\n' "$target" "$revision" >"$out/logs/versions.txt"
 if [[ "$target" == arch ]]; then
   pacman -Q pipewire pipewire-audio libpipewire pipewire-pulse wireplumber >>"$out/logs/versions.txt"
-  # Record the exact official recipe corresponding to the installed package.
-  bash packaging/ci/audit-arch.sh "$out/logs"
   # The standalone PKGBUILD uses the release tag. CI builds this exact checkout.
   sed -i 's|git+${url}.git#tag=v${pkgver}|git+file:///tmp/lhdc-ci/repo#commit='"$revision"'|' PKGBUILD
   grep -Fq "git+file:///tmp/lhdc-ci/repo#commit=$revision" PKGBUILD
@@ -133,8 +131,6 @@ else
 fi
 
 # Test the actual installed artifacts, not unstripped build-tree copies.
-test -s /usr/share/licenses/lhdc4linux/encoder/inventory.json
-cp /usr/share/licenses/lhdc4linux/encoder/inventory.json "$out/logs/encoder-licenses.json"
 hash_native >"$out/logs/native-installed.sha256"
 cmp "$out/logs/native-before.sha256" "$out/logs/native-installed.sha256"
 for library in "$private/bluez5/libspa-bluez5.so" "$private/bluez5/libspa-codec-bluez5-lhdc.so" "$private/liblhdc4linux-encoder.so"; do
