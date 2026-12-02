@@ -2,7 +2,19 @@ name: PipeWire update checks
 on:
   schedule:
     - cron: '23 */6 * * *'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/pipewire-updates.yml'
+      - 'packaging/ci/probe-pipewire.sh'
+      - 'packaging/ci/apt-sources.sh'
+      - 'packaging/ci/published-pipewire-versions.json'
   workflow_dispatch:
+    inputs:
+      force_rebuild:
+        description: 'Rebuild changed versions even if already verified'
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -57,9 +69,17 @@ jobs:
         with:
           path: ${{ runner.temp }}/pipewire-verified
           key: pipewire-verified-${{ matrix.target }}-${{ steps.probe.outputs.version }}-${{ github.sha }}
+      - name: Report previously verified candidate
+        if: steps.verified.outputs.cache-hit == 'true' && inputs.force_rebuild != true
+        shell: bash
+        run: |
+          echo "A rebuild for this version and commit has already passed." >> "$GITHUB_STEP_SUMMARY"
+          if [[ -f "$RUNNER_TEMP/pipewire-verified/run-url.txt" ]]; then
+            cat "$RUNNER_TEMP/pipewire-verified/run-url.txt" >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Rebuild and run the existing functional tests
         id: build
-        if: steps.probe.outputs.changed == 'true' && steps.verified.outputs.cache-hit != 'true'
+        if: steps.probe.outputs.changed == 'true' && (steps.verified.outputs.cache-hit != 'true' || inputs.force_rebuild == true)
         env:
           TARGET: ${{ matrix.target }}
           IMAGE: ${{ matrix.image }}
@@ -104,10 +124,11 @@ jobs:
           fi
           mkdir -p "$RUNNER_TEMP/pipewire-verified"
           cp "$manifest" "$RUNNER_TEMP/pipewire-verified/versions.txt"
+          printf '%s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > "$RUNNER_TEMP/pipewire-verified/run-url.txt"
           echo "save=true" >> "$GITHUB_OUTPUT"
           echo "$TARGET: verified rebuild for $actual; package available in artifacts." >> "$GITHUB_STEP_SUMMARY"
       - name: Remember verified candidate
-        if: steps.record.outputs.save == 'true'
+        if: steps.record.outputs.save == 'true' && steps.verified.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/pipewire-verified
