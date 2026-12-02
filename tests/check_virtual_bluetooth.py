@@ -67,6 +67,9 @@ def inner(args):
         for path in (args.backend, args.plugin):
             p = Path(path).resolve()
             (overlay / "bluez5" / p.name).symlink_to(p)
+        # Match the packaged codec RUNPATH ($ORIGIN/..) when dlopen follows
+        # the temporary plugin path, rather than the real symlink target.
+        (overlay / "liblhdc4linux-encoder.so").symlink_to(Path(args.encoder).resolve(strict=True))
         runtime = base / "run"
         os.environ.update(DBUS_SYSTEM_BUS_ADDRESS=bus, LHDC4LINUX_TEST_BUS=bus,
             PIPEWIRE_RUNTIME_DIR=str(runtime), PIPEWIRE_REMOTE="pipewire-0",
@@ -262,6 +265,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--backend", required=True)
     parser.add_argument("--plugin", required=True)
+    parser.add_argument("--encoder", required=True)
     parser.add_argument("--native", required=True)
     parser.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
