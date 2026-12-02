@@ -164,13 +164,13 @@ static struct stream start(const struct media_codec *c, unsigned rate,
 	s.data = c->init(c, 0, config, n, &info, s.props, MTU);
 	if (!s.data) {
 		int err = errno;
-		fprintf(stderr, "Codec initialization failed: %s %u Hz %u-bit quality=%d format=%u errno=%d (%s)\\n",
+		fprintf(stderr, "Codec initialization failed: %s %u Hz %u-bit quality=%d format=%u errno=%d (%s)\n",
 			c->name, rate, depth, quality, (unsigned)info.info.raw.format,
 			err, strerror(err));
 		fprintf(stderr, "Negotiated configuration:");
 		for (int i = 0; i < n; i++)
 			fprintf(stderr, " %02x", config[i]);
-		fputc('\\n', stderr);
+		fputc('\n', stderr);
 		exit(1);
 	}
 	return s;
