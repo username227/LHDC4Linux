@@ -10,7 +10,6 @@ license=('GPL-3.0-or-later' 'MIT' 'Apache-2.0')
 # The private Bluetooth SPA backend is tied to this exact distro build.
 _pwver=1.6.12
 _pwpkgver=1:1.6.12-1
-_project_commit=eec5171cbff4b5c9fc053c4696cf64aef4458a82b7544bfc43295de4ef0c1418
 _encoder_commit=0df76b08196dc26e460404189279b17a7101af74
 
 depends=(
@@ -38,7 +37,7 @@ conflicts=(
 options=('!lto')
 
 source=(
-  "LHDC4Linux::git+${url}.git#commit=${_project_commit}"
+  "LHDC4Linux::git+${url}.git#tag=v${pkgver}"
   "encoder::git+https://github.com/DBeidachazi/liblhdcv5.git#commit=${_encoder_commit}"
   "pipewire-stock::git+https://github.com/PipeWire/pipewire.git#tag=${_pwver}"
 )
@@ -53,6 +52,7 @@ prepare() {
 build() {
   cd "$srcdir/LHDC4Linux"
   CARGO_NET_OFFLINE=true make -C "$srcdir/encoder" PREFIX="$PWD/build/stage" install
+  python scripts/collect-encoder-licenses.py "$srcdir/encoder" "$PWD/build/stage/share/licenses/lhdc4linux/encoder"
 
   PKG_CONFIG_PATH="$PWD/build/stage/lib/pkgconfig" \
     meson setup build/pipewire "$srcdir/pipewire-stock" \

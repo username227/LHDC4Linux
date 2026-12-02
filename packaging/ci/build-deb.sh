@@ -30,6 +30,7 @@ rustc --version
 cargo --version
 cargo fetch --locked --manifest-path build/encoder/aosp/Cargo.toml
 CARGO_NET_OFFLINE=true make -C build/encoder PREFIX="$root/build/stage" install
+python3 scripts/collect-encoder-licenses.py "$root/build/encoder" "$root/build/stage/share/licenses/lhdc4linux/encoder"
 multiarch=$(dpkg-architecture -qDEB_HOST_MULTIARCH)
 PKG_CONFIG_PATH="$root/build/stage/lib/pkgconfig" \
   meson setup "$stock/build-minimal" "$stock" \

@@ -7,5 +7,6 @@ The Linux encoder wrapper is based on DBeidachazi/liblhdcv5; the
 codec is based on DBeidachazi/pipewire. Both contain LHDC4Linux
 modifications. See the project README for exact upstream revisions.
 
-A full distribution license audit (including statically linked Rust
-dependencies and upstream copyright notices) is required before release.
+The encoder/ subdirectory contains the locked Cargo package inventory and
+license/notice texts, including target-specific dependencies. Review these
+texts and the upstream copyright notices as part of the release audit.
