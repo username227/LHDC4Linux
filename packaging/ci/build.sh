@@ -152,7 +152,7 @@ root = ET.parse(sys.argv[1]).getroot()
 cases = list(root.iter("testcase"))
 expected = {"encoder-configurations", "adaptive-state-machine", "controller",
             "binary-codec-integration", "virtual-bluetooth-integration"}
-actual = {c.attrib["name"].split(":")[-1].strip() for c in cases}
+actual = {c.attrib["name"].rsplit(":", 1)[-1].rsplit(" / ", 1)[-1].strip() for c in cases}
 if len(cases) != 5 or actual != expected or any(
         c.find(tag) is not None for c in cases for tag in ("failure", "error", "skipped")):
     raise SystemExit(f"Expected five passing tests, got {actual}")

@@ -34,8 +34,15 @@ foreach required : [stock / 'spa/plugins/bluez5/media-codecs.h',
 endforeach
 
 bluez = stock / 'spa/plugins/bluez5'
+# PipeWire 1.6 compiles its private SPA structs with 128 channel slots,
+# even though public raw.h defaults to 64. Match the actual plugin build
+# or validate_config can write beyond the test's spa_audio_info object.
+codec_abi_args = []
+if fs.read(stock / 'meson.build').contains('-DSPA_AUDIO_MAX_CHANNELS=128u')
+  codec_abi_args += ['-DSPA_AUDIO_MAX_CHANNELS=128u']
+endif
 binary = executable('check-binary-codecs', 'tests/check_binary_codecs.c',
-  c_args: ['-I' + (stock / 'spa/include'), '-I' + bluez, '-Wno-unused-parameter'],
+  c_args: ['-I' + (stock / 'spa/include'), '-I' + bluez, '-Wno-unused-parameter'] + codec_abi_args,
   dependencies: cc.find_library('dl'))
 abr = executable('check-abr', 'tests/check_abr.c',
   c_args: ['-I' + bluez, '-UNDEBUG', '-Werror'])
