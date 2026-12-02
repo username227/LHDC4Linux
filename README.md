@@ -2,9 +2,30 @@
 
 Enhanced LHDC V5 Bluetooth audio for PipeWire.
 
-**Development preview — not installable or released.** This branch begins the
-source-level port of the Moto G84 Android test5 implementation. The fixed-rate encoder and plugin have compiled and played LHDC v5 audio on the
-initial Arch Linux test system. Fixed-rate runtime switching has been verified at 600, 700 and 800 kbps.
+**Release candidate — not yet a public release.** LHDC4Linux provides fixed
+and adaptive LHDC v5 bitrate control, a command-line controller, and a GTK
+tray application with per-device bitrate preferences. The private Bluetooth
+SPA overlay leaves distribution-owned codec files intact.
+
+## Distribution compatibility
+
+| Target (x86_64) | PipeWire codec ABI | WirePlumber |
+|---|---:|---|
+| Arch Linux (PipeWire 1.6.12) | 16 | 0.5 |
+| Ubuntu 26.04 | 16 | 0.5 |
+| Ubuntu 24.04 (Linux Mint 22 base) | 7 | 0.4 |
+| Debian 13 | 12 | 0.5 |
+| Debian 13 with trixie-backports | 16 | 0.5 |
+
+All five targets passed three consecutive complete CI runs at commit
+`cfbfa6a`: encoder, adaptive state machine, controller, binary codec and
+virtual Bluetooth integration. Each package was installed and removed, and
+native codec library hashes were unchanged. These are CI-verified targets,
+not a claim of physical headset or desktop-environment testing on every distro.
+Only install a package built for your exact installed PipeWire version.
+
+See [installation](docs/installation.md), [controller usage](docs/controller.md)
+and [distribution validation](docs/distribution-testing.md).
 
 ## Fixed quality modes
 
@@ -59,7 +80,8 @@ The property values are the encoder indices in the table, not kbps.
 The reported property is the requested quality; negotiated minimums and
 sample-rate ceilings can clamp the actual rate. Actual encoded output needs
 capture-based verification. Quality 13 selects adaptive mode.
-Runtime quality changes are not persisted across node recreation.
+Direct pw-cli writes are not saved automatically; use the controller to persist
+LHDC and LDAC quality preferences across codec switches and reconnects.
 
 ## Adaptive feedback calibration
 

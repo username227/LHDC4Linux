@@ -5,9 +5,11 @@ Use the exact stable distribution PipeWire source including its patches. The
 backend must be configured with the distribution's prefix and data directory
 (usually /usr and share), so the native bluez-hardware.conf can be found.
 
-On Arch, with the existing minimal development build:
+On Arch, with a matching minimal development build, first collect the encoder
+licenses from the prepared source (adjust the paths to your source layout):
 
 ```sh
+python3 scripts/collect-encoder-licenses.py work/encoder build/stage/share/licenses/lhdc4linux/encoder
 meson setup build-package --prefix=/usr --libdir=lib --sysconfdir=/etc \
     -Dinstall_overlay=true -Dvirtual_bluetooth=false
 meson test -C build-package --print-errorlogs
@@ -48,7 +50,40 @@ The packaged tray starts at graphical login. Existing user drop-ins can
 override the packaged environment; remove obsolete development overrides only
 during an intentional migration. No migration is performed by Meson.
 
-Package dependency metadata must pin the exact matching PipeWire package
-version. Package installation, removal, upgrade/rollback, license audit and
-actual activation are not yet validated. Do not install directly on a live
-machine until those checks are complete.
+## Binary packages
+
+Download and extract the archive matching your distribution and exact installed
+PipeWire versions. Check its version manifest and SHA256SUMS before installing.
+
+```sh
+sha256sum -c SHA256SUMS
+# Arch Linux:
+sudo pacman -U ./lhdc4linux-*.pkg.tar.zst
+# Ubuntu or Debian (use the archive for your distribution only):
+sudo apt install ./lhdc4linux_*.deb
+```
+
+Do not force installation or bypass version dependencies. On Arch, remove the
+overlay before upgrading PipeWire if a matching updated overlay is not available;
+do not hold back security updates to keep it installed.
+
+To activate or deactivate the overlay after package installation or removal,
+disconnect the headphones and run these commands as the desktop user:
+
+```sh
+systemctl --user daemon-reload
+systemctl --user restart wireplumber
+```
+
+Reconnect the headphones and run `lhdc4linux profiles` (after installation).
+Restarting WirePlumber temporarily interrupts audio. The tray launches at
+graphical login; for the current session run `lhdc4linux tray`.
+
+Remove with `sudo pacman -R lhdc4linux` (Arch) or
+`sudo apt purge lhdc4linux` (Debian/Ubuntu), then reload and restart WirePlumber.
+User bitrate preferences remain in the user's state directory.
+
+Installation, all five tests and removal were validated in all five CI
+containers. Upgrade-in-place, physical Bluetooth and desktop integration
+outside the initial test system, and the final license/source audits remain
+release checks. Development artifacts are not permanent releases.

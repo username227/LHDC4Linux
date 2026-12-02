@@ -46,7 +46,7 @@ meson configure build-tests -Dvirtual_bluetooth=true
 meson test -C build-tests --suite virtual-bluetooth --verbose 2>&1 | tee /tmp/lhdc-virtual-tests.log
 ```
 
-Requires the installed PipeWire, pipewire-pulse, WirePlumber (0.5 configuration
+Requires the installed PipeWire, pipewire-pulse, WirePlumber (0.4 Lua or 0.5 configuration
 syntax), PulseAudio utilities, dbus-run-session, busctl, Python D-Bus bindings
 and PyGObject. Uses a new private D-Bus bus and temporary runtime, home and state
 directories. The actual distro audio daemons load the two private SPA libraries
@@ -65,13 +65,13 @@ adaptation on the synthetic socket. The required binary integration and ABR
 tests exercise those transitions using controlled queue feedback.
 
 The virtual suite is internal development/CI only, not part of ordinary package builds.
-All five tests passed against the installed Arch package after the fixture's
-private encoder lookup was corrected. The development distribution workflow
+All five targets passed all five installed-package tests on three consecutive
+attempts of workflow run 20 (commit cfbfa6a). The development distribution workflow
 requires all five tests against each installed candidate before uploading a package.
 A failed fixture must not be reported as a codec regression without investigating
 its logs. See [development CI](../packaging/ci/README.md) for target details.
 
-## Additional release gates (pending validation)
+## Release validation status
 
 - Build and install each distribution-specific package against its precise
   installed PipeWire version and confirm the three private libraries resolve
@@ -95,13 +95,11 @@ Development CI includes an initial source-specific ABI-12 port for Debian 13
 (PipeWire 1.4.2). It uses the distro's original ABI-12 headers and native
 plugins, with a separate consolidated patch adapting the codec callback
 signature and main-loop telemetry lifecycle. Both ABI-12 and ABI-16 builds
-must pass the same five tests and package removal checks. This port remains
-experimental until CI passes; do not advertise support before then.
+must pass the same five tests and package removal checks. The ABI-12 port has passed the complete CI matrix; hardware testing remains separate.
 
 Ubuntu 24.04 uses PipeWire 1.0.5 (ABI 7) and WirePlumber 0.4.17. An
 experimental source-specific ABI-7 patch adapts the older callback signatures
 and telemetry lifecycle. The virtual fixture uses WirePlumber 0.4 Lua
 configuration instead of 0.5 fragments; the installed overlay still uses
 the same systemd environment drop-in. All five tests remain mandatory.
-The encoder builds with Ubuntu's versioned Rust 1.85 toolchain. Support
-remains unverified until CI and relevant hardware tests pass.
+The encoder builds with Ubuntu's versioned Rust 1.85 toolchain. The ABI-7 port has passed the complete CI matrix; hardware testing remains separate.
