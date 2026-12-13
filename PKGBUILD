@@ -1,6 +1,6 @@
 # Development package — do not publish to the AUR until release gates pass.
 pkgname=lhdc4linux
-pkgver=0.1.0
+pkgver=0.1.1
 pkgrel=1
 pkgdesc='Enhanced LHDC v5 Bluetooth audio and bitrate controller for PipeWire'
 arch=('x86_64')

@@ -69,7 +69,13 @@ else
   depends+="wireplumber (>= 0.5), "
 fi
 depends+="bluez, dbus, python3, python3-gi, pulseaudio-utils, gir1.2-gtk-3.0, gir1.2-ayatanaappindicator3-0.1, libayatana-appindicator3-1, libc6, libgcc-s1, libdbus-1-3, libusb-1.0-0"
-version="0.1.0-1+${target//-/.}"
+# PKGBUILD is the authoritative package version and release.
+pkgver=$(sed -n 's/^pkgver=//p' "$root/PKGBUILD")
+pkgrel=$(sed -n 's/^pkgrel=//p' "$root/PKGBUILD")
+[[ "$pkgver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$pkgrel" =~ ^[0-9]+$ ]] || {
+  echo "Invalid package version or release in PKGBUILD" >&2; exit 1;
+}
+version="${pkgver}-${pkgrel}+${target//-/.}"
 arch=$(dpkg --print-architecture)
 cat >"$stage/DEBIAN/control" <<EOF
 Package: lhdc4linux

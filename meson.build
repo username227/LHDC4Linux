@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Tests and staged installation; never replace the distro's native codecs.
-project('LHDC4Linux-tests', 'c', version: '0.1.0',
+project('LHDC4Linux-tests', 'c', version: '0.1.1',
   meson_version: '>=0.60.0', default_options: ['c_std=gnu11', 'warning_level=2'])
 
 fs = import('fs')
