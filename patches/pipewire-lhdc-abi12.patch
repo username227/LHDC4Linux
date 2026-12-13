@@ -207,7 +207,7 @@ diff --git a/spa/plugins/bluez5/a2dp-codec-lhdc.c b/spa/plugins/bluez5/a2dp-code
 new file mode 100644
 --- /dev/null
 +++ b/spa/plugins/bluez5/a2dp-codec-lhdc.c
-@@ -0,0 +1,967 @@
+@@ -0,0 +1,976 @@
 +/* Spa A2DP LHDC v5 codec */
 +/* SPDX-License-Identifier: MIT */
 +
@@ -1057,6 +1057,14 @@ new file mode 100644
 +	return 0;
 +}
 +
++/* PipeWire media-sink before 1.6 calls increase_bitpool without a NULL
++ * check. Bitrate is driven by abr_process, so this is intentionally a no-op. */
++static int codec_increase_bitpool(void *data)
++{
++	(void)data;
++	return 0;
++}
++
 +static int codec_get_block_size(void *data)
 +{
 +	struct impl *this = data;
@@ -1165,6 +1173,7 @@ new file mode 100644
 +	.update_props = codec_update_props,
 +	.abr_process = codec_abr_process,
 +	.reduce_bitpool = codec_probe_blocked,
++	.increase_bitpool = codec_increase_bitpool,
 +	.get_block_size = codec_get_block_size,
 +	.start_encode = codec_start_encode,
 +	.encode = codec_encode,
